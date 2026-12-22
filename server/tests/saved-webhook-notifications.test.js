@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  WEBHOOK_SETTING_KEYS, JUSTDIAL_WEBHOOK_SETTING_KEYS, ALL_WEBHOOK_SETTING_KEYS,
+  WEBHOOK_SETTING_KEYS, JUSTDIAL_WEBHOOK_SETTING_KEYS, FACEBOOK_WEBHOOK_SETTING_KEYS, ALL_WEBHOOK_SETTING_KEYS,
   webhookUrlForPhone, webhookUrlForName, sendSavedWebhookNotifications, sendJustdialWebhookNotifications,
-  sendWebsiteLeadWebhookNotifications, sendFacebookLeadWebhookNotifications
+  sendWebsiteLeadWebhookNotifications, sendFacebookLeadWebhookNotifications, initializeFacebookWebhookSettings
 } = require('../services/savedWebhookNotifications');
 
 test('saved notification URLs replace number or phone and otherwise append phone', () => {
@@ -58,8 +58,9 @@ test('all four configured channels receive one request with the recipient number
 });
 
 test('Justdial sends the four URLs for the matching product group only', async () => {
-  assert.equal(ALL_WEBHOOK_SETTING_KEYS.length, 25);
+  assert.equal(ALL_WEBHOOK_SETTING_KEYS.length, 34);
   assert.equal(JUSTDIAL_WEBHOOK_SETTING_KEYS.length, 12);
+  assert.equal(FACEBOOK_WEBHOOK_SETTING_KEYS.length, 9);
   const requested = [];
   const prisma = { appSettings: { async findMany({ where }) {
     return where.key.in.map(key => ({ key, value: `https://provider.example/${key}?number=0000000000` }));
@@ -160,13 +161,13 @@ test('Website leads with invalid phone or missing settings are safely skipped', 
   assert.equal(safeWithoutAppSettings.length, 0);
 });
 
-test('Facebook leads use the matching Justdial SMS, RCS and WhatsApp URLs only', async () => {
+test('Facebook leads use their own GPS SMS, RCS and WhatsApp URLs only', async () => {
   const requested = [];
   const prisma = { appSettings: { async findMany({ where }) {
     assert.deepEqual(where.key.in, [
-      'justdial_gps_fuel_sms_webhook_url',
-      'justdial_gps_fuel_rcs_webhook_url',
-      'justdial_gps_fuel_whatsapp_webhook_url'
+      'facebook_gps_fuel_sms_webhook_url',
+      'facebook_gps_fuel_rcs_webhook_url',
+      'facebook_gps_fuel_whatsapp_webhook_url'
     ]);
     return where.key.in.map(key => ({ key, value: `https://provider.example/send?channel=${key}&number=000&sms=Hello+%5Balp%5D` }));
   } } };
@@ -180,4 +181,27 @@ test('Facebook leads use the matching Justdial SMS, RCS and WhatsApp URLs only',
   assert.equal(await sendFacebookLeadWebhookNotifications(prisma,
     { id: 43, phone: '+919000000002', justdialProduct: 'Unclassified' }, fetchImpl).then(rows => rows.length), 0);
   assert.equal(requested.length, 3);
+});
+
+test('Facebook URL setup copies existing Justdial URLs once and preserves Facebook edits', async () => {
+  const settings = new Map([
+    ['justdial_gps_fuel_sms_webhook_url', 'https://provider.example/justdial-sms'],
+    ['justdial_gps_fuel_rcs_webhook_url', 'https://provider.example/justdial-rcs'],
+    ['justdial_gps_fuel_whatsapp_webhook_url', 'https://provider.example/justdial-waba'],
+    ['facebook_gps_fuel_sms_webhook_url', 'https://provider.example/facebook-sms']
+  ]);
+  const prisma = { appSettings: {
+    async findMany({ where }) { return [...settings].filter(([key]) => where.key.in.includes(key)).map(([key, value]) => ({ key, value })); },
+    async createMany({ data, skipDuplicates }) {
+      assert.equal(skipDuplicates, true);
+      for (const row of data) if (!settings.has(row.key)) settings.set(row.key, row.value);
+    }
+  } };
+  await initializeFacebookWebhookSettings(prisma);
+  assert.equal(settings.get('facebook_gps_fuel_sms_webhook_url'), 'https://provider.example/facebook-sms');
+  assert.equal(settings.get('facebook_gps_fuel_rcs_webhook_url'), 'https://provider.example/justdial-rcs');
+  assert.equal(settings.get('facebook_gps_fuel_whatsapp_webhook_url'), 'https://provider.example/justdial-waba');
+  settings.set('justdial_gps_fuel_rcs_webhook_url', 'https://provider.example/new-justdial-rcs');
+  await initializeFacebookWebhookSettings(prisma);
+  assert.equal(settings.get('facebook_gps_fuel_rcs_webhook_url'), 'https://provider.example/justdial-rcs');
 });

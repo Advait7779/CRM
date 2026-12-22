@@ -12,6 +12,10 @@ const JUSTDIAL_CHANNELS = ['sms', 'rcs', 'voice', 'whatsapp'];
 const JUSTDIAL_WEBHOOK_SETTING_KEYS = JUSTDIAL_GROUPS.flatMap(group =>
   JUSTDIAL_CHANNELS.map(channel => `justdial_${group}_${channel}_webhook_url`)
 );
+const FACEBOOK_CHANNELS = ['sms', 'rcs', 'whatsapp'];
+const FACEBOOK_WEBHOOK_SETTING_KEYS = JUSTDIAL_GROUPS.flatMap(group =>
+  FACEBOOK_CHANNELS.map(channel => `facebook_${group}_${channel}_webhook_url`)
+);
 const GREETING_OCCASIONS = ['birthday', 'anniversary'];
 const GREETING_CHANNELS = ['sms', 'voice'];
 const GREETING_SETTING_KEYS = GREETING_OCCASIONS.flatMap(occasion =>
@@ -20,7 +24,20 @@ const GREETING_SETTING_KEYS = GREETING_OCCASIONS.flatMap(occasion =>
     `greeting_${occasion}_${channel}_preview_text`
   ])
 );
-const ALL_WEBHOOK_SETTING_KEYS = [...WEBHOOK_SETTING_KEYS, GPS_RENEWAL_SMS_SETTING_KEY, ...JUSTDIAL_WEBHOOK_SETTING_KEYS, ...GREETING_SETTING_KEYS];
+const ALL_WEBHOOK_SETTING_KEYS = [...WEBHOOK_SETTING_KEYS, GPS_RENEWAL_SMS_SETTING_KEY,
+  ...JUSTDIAL_WEBHOOK_SETTING_KEYS, ...FACEBOOK_WEBHOOK_SETTING_KEYS, ...GREETING_SETTING_KEYS];
+
+async function initializeFacebookWebhookSettings(prisma) {
+  const sourceKeys = JUSTDIAL_GROUPS.flatMap(group =>
+    FACEBOOK_CHANNELS.map(channel => `justdial_${group}_${channel}_webhook_url`));
+  const sourceRows = await prisma.appSettings.findMany({ where: { key: { in: sourceKeys } } });
+  if (!sourceRows.length) return;
+  const updatedAt = new Date();
+  await prisma.appSettings.createMany({
+    data: sourceRows.map(row => ({ key: row.key.replace(/^justdial_/, 'facebook_'), value: row.value, updatedAt })),
+    skipDuplicates: true
+  });
+}
 
 function webhookUrlForPhone(template, phone) {
   const digits = String(phone || '').replace(/[^0-9]/g, '');
@@ -128,7 +145,7 @@ async function sendFacebookLeadWebhookNotifications(prisma, lead, fetchImpl = fe
     console.log(`[Webhook] Facebook lead ${lead?.id || 'unknown'}: no valid phone number.`);
     return [];
   }
-  const keys = ['sms', 'rcs', 'whatsapp'].map(channel => `justdial_${group}_${channel}_webhook_url`);
+  const keys = FACEBOOK_CHANNELS.map(channel => `facebook_${group}_${channel}_webhook_url`);
   const rows = await prisma.appSettings.findMany({ where: { key: { in: keys } } });
   const configured = new Set(rows.filter(row => row.value?.trim()).map(row => row.key));
   for (const key of keys) {
@@ -138,7 +155,8 @@ async function sendFacebookLeadWebhookNotifications(prisma, lead, fetchImpl = fe
 }
 
 module.exports = {
-  WEBHOOK_SETTING_KEYS, GPS_RENEWAL_SMS_SETTING_KEY, JUSTDIAL_WEBHOOK_SETTING_KEYS, GREETING_SETTING_KEYS, ALL_WEBHOOK_SETTING_KEYS,
+  WEBHOOK_SETTING_KEYS, GPS_RENEWAL_SMS_SETTING_KEY, JUSTDIAL_WEBHOOK_SETTING_KEYS,
+  FACEBOOK_WEBHOOK_SETTING_KEYS, GREETING_SETTING_KEYS, ALL_WEBHOOK_SETTING_KEYS,
   webhookUrlForPhone, webhookUrlForName, sendSavedWebhookNotifications, sendJustdialWebhookNotifications,
-  sendWebsiteLeadWebhookNotifications, sendFacebookLeadWebhookNotifications
+  sendWebsiteLeadWebhookNotifications, sendFacebookLeadWebhookNotifications, initializeFacebookWebhookSettings
 };

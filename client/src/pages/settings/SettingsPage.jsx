@@ -16,6 +16,7 @@ const JUSTDIAL_CHANNELS = [
   { id: 'voice', label: 'Voice Call' },
   { id: 'whatsapp', label: 'WhatsApp WABA' }
 ]
+const FACEBOOK_CHANNELS = JUSTDIAL_CHANNELS.filter(channel => channel.id !== 'voice')
 const GREETING_OPTIONS = [
   { occasion: 'birthday', channel: 'sms', label: 'Birthday SMS' },
   { occasion: 'birthday', channel: 'voice', label: 'Birthday Voice Call' },
@@ -29,7 +30,8 @@ const SETTING_KEYS = [
     `greeting_${option.occasion}_${option.channel}_webhook_url`,
     `greeting_${option.occasion}_${option.channel}_preview_text`
   ]),
-  ...JUSTDIAL_GROUPS.flatMap(group => JUSTDIAL_CHANNELS.map(channel => `justdial_${group.id}_${channel.id}_webhook_url`))
+  ...JUSTDIAL_GROUPS.flatMap(group => JUSTDIAL_CHANNELS.map(channel => `justdial_${group.id}_${channel.id}_webhook_url`)),
+  ...JUSTDIAL_GROUPS.flatMap(group => FACEBOOK_CHANNELS.map(channel => `facebook_${group.id}_${channel.id}_webhook_url`))
 ]
 const emptySettings = () => Object.fromEntries(SETTING_KEYS.map(key => [key, '']))
 const readSettings = data => Object.fromEntries(SETTING_KEYS.map(key => [key, data?.[key] || '']))
@@ -384,6 +386,41 @@ export default function SettingsPage() {
               })}
             </div>
             <p style={{ margin: '6px 0 0', fontSize: 11, color: 'var(--text-secondary)' }}>Use {'{phone}'} in the recipient parameter, or the existing phone/number parameter will be replaced. In SMS text, [alp] or {'{name}'} becomes the contact name. Justdial DNC marked numbers are skipped.</p>
+          </section>
+        ))}
+
+        <div style={{ marginTop: 36, marginBottom: 18 }}>
+          <h2 style={{ fontSize: 19, margin: '0 0 6px' }}>Facebook & Instagram Lead Notifications</h2>
+          <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: 0 }}>
+            New leads imported from the Facebook spreadsheet use these separate URLs. Existing Justdial URLs are copied here once during deployment so messaging continues; you can then edit or clear each Facebook URL independently. Older sheet leads and repeated imports are not messaged.
+          </p>
+        </div>
+        {JUSTDIAL_GROUPS.map(group => (
+          <section key={`facebook_${group.id}`} className="glass-card" style={{ padding: 28, marginBottom: 24 }}>
+            <h3 style={{ margin: '0 0 4px', fontSize: 17 }}>{group.title}</h3>
+            <p style={{ margin: '0 0 18px', fontSize: 12, color: 'var(--text-secondary)' }}>
+              SMS, RCS, and WhatsApp for new Facebook and Instagram {group.title} leads. Leave a field empty to disable that channel.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 18 }}>
+              {FACEBOOK_CHANNELS.map(channel => {
+                const key = `facebook_${group.id}_${channel.id}_webhook_url`
+                return (
+                  <div className="form-group" key={key}>
+                    <label className="form-label">{channel.label} URL</label>
+                    <textarea
+                      className="input-field"
+                      value={form[key]}
+                      onChange={e => setForm(current => ({ ...current, [key]: e.target.value }))}
+                      placeholder={`https://provider.example/send-${channel.id}?phone={phone}`}
+                      style={{ minHeight: 92, fontSize: 12, fontFamily: 'monospace', resize: 'vertical', lineHeight: 1.5 }}
+                    />
+                  </div>
+                )
+              })}
+            </div>
+            <p style={{ margin: '6px 0 0', fontSize: 11, color: 'var(--text-secondary)' }}>
+              Use {'{phone}'} in the recipient parameter, or the existing phone/number parameter will be replaced. In SMS text, [alp] or {'{name}'} becomes the contact name.
+            </p>
           </section>
         ))}
 

@@ -161,10 +161,12 @@ test('Leads API scopes products across sources regardless of executive while Set
   assert.equal((await request(2, '/settings')).status, 403);
   const saved = await request(1, '/settings', 'PUT', {
     sms_webhook_url: 'https://provider.example/customer?number=000',
-    justdial_cctv_sms_webhook_url: 'https://provider.example/cctv?number=000'
+    justdial_cctv_sms_webhook_url: 'https://provider.example/cctv?number=000',
+    facebook_gps_fuel_sms_webhook_url: 'https://provider.example/facebook-gps?number=000'
   });
   assert.equal(saved.status, 200);
   assert.equal(saved.data.sms_webhook_url, 'https://provider.example/customer?number=000');
   assert.equal(saved.data.justdial_cctv_sms_webhook_url, 'https://provider.example/cctv?number=000');
+  assert.equal(saved.data.facebook_gps_fuel_sms_webhook_url, 'https://provider.example/facebook-gps?number=000');
   assert.deepEqual(Object.keys(saved.data).sort(), [...ALL_WEBHOOK_SETTING_KEYS].sort());
 });

@@ -1,10 +1,12 @@
 const bcrypt = require('bcryptjs');
 const { connectDB, prisma } = require('./config/prisma');
 const { prepareData } = require('./utils/prismaData');
+const { initializeFacebookWebhookSettings } = require('./services/savedWebhookNotifications');
 
 async function migrate() {
   await connectDB();
   console.log('Prisma migrations are applied.');
+  await initializeFacebookWebhookSettings(prisma);
 
   const adminEmail = process.env.ADMIN_EMAIL;
   const adminPassword = process.env.ADMIN_PASSWORD;
