@@ -49,6 +49,13 @@ test('SMS preview selects one customer number per expired vehicle and excludes f
   const all = smsRecipientsForFilter(rows, { mode: 'all' }, now);
   assert.deepEqual(all.recipients.map(row => row.id), [1]);
   assert.equal(all.summary.notExpired, 1);
+
+  const confirmedDuplicate = smsRecipientsForFilter([
+    record,
+    { ...record, id: 8, vehicleNumber: 'MH 12 PQ 5657', confirmedAt: now }
+  ], { mode: 'all' }, now);
+  assert.deepEqual(confirmedDuplicate.recipients, []);
+  assert.equal(confirmedDuplicate.summary.confirmed, 1);
 });
 
 test('GPS SMS substitutes the phone and message fields without changing the template ID', () => {

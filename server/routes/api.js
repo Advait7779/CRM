@@ -970,7 +970,14 @@ function queueGpsSmsClaims(claimed, claimId, template) {
             select: { expiredSmsClaimId: true, confirmedAt: true, renewalDate: true, nextDue: true } });
           if (!current || current.expiredSmsClaimId !== claimId || current.confirmedAt || current.renewalDate
             || dateOnly(current.nextDue) >= currentDateOnly()) skipped = true;
-          else { await sendGpsRenewalSms(template, record); sent = true; }
+          else {
+            const confirmedRows = await prisma.renewals.findMany({ where: {
+              ...gpsRenewalWhere, nextDue: current.nextDue,
+              OR: [{ confirmedAt: { not: null } }, { renewalDate: { not: null } }]
+            }, select: { imeiNo: true, vehicleNumber: true, nextDue: true } });
+            if (confirmedRows.some(row => renewalSmsKey(row) === renewalSmsKey(record))) skipped = true;
+            else { await sendGpsRenewalSms(template, record); sent = true; }
+          }
         } catch (error) { console.error(`GPS renewal SMS ${record.id} failed: ${error.message}`); }
         try {
           await prisma.renewals.updateMany({ where: { id: record.id, expiredSmsClaimId: claimId },
@@ -1044,6 +1051,9 @@ router.post('/gps-renewals/:id/sms', authMiddleware, checkRole(ADMIN), asyncHand
     }
     const key = renewalSmsKey(record);
     const sameVehicle = records.filter(row => renewalSmsKey(row) === key);
+    if (sameVehicle.some(row => row.confirmedAt || row.renewalDate)) {
+      const error = new Error('This vehicle and expiry date already has a confirmed renewal.'); error.status = 409; throw error;
+    }
     if (sameVehicle.some(row => row.expiredSmsStatus === 'sent')) {
       const error = new Error('SMS was already sent for this vehicle and expiry date.'); error.status = 409; throw error;
     }

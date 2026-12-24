@@ -28,8 +28,14 @@ const prisma = {
     where.id === 2 ? { id: 2, role: 'sales_manager', tokenVersion: 0 } : null; } },
   appSettings: { async findUnique() { return { value: 'https://provider.example/send?number={phone}&sms=Reminder' }; } },
   renewals: {
-    async findMany({ where } = {}) { return where?.expiredSmsClaimId
-      ? rows.filter(row => row.expiredSmsClaimId === where.expiredSmsClaimId) : rows; },
+    async findMany({ where } = {}) {
+      if (where?.expiredSmsClaimId) return rows.filter(row => row.expiredSmsClaimId === where.expiredSmsClaimId);
+      if (where?.OR?.some(condition => condition.confirmedAt || condition.renewalDate)) {
+        return rows.filter(row => (row.confirmedAt || row.renewalDate)
+          && row.nextDue?.getTime() === where.nextDue?.getTime());
+      }
+      return rows;
+    },
     async findUnique({ where }) { return rows.find(row => row.id === where.id) || null; },
     async updateMany({ where, data }) {
       const selected = rows.filter(row => (where.id?.in ? where.id.in.includes(row.id) : where.id === row.id)
@@ -99,4 +105,13 @@ test('GPS renewal SMS preview and send respect dates, roles, vehicles, customer 
   for (let attempt = 0; sent.length < 2 && attempt < 20; attempt += 1) await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(sent, [1, 2]);
   assert.equal((await request(1, '/gps-renewals/1/sms', {})).status, 409);
+
+  rows[0].expiredSmsStatus = null;
+  rows[1].expiredSmsStatus = null;
+  rows[0].confirmedAt = new Date();
+  const afterConfirmation = await request(1, 'preview', { mode: 'all' });
+  assert.equal(afterConfirmation.body.eligible, 0);
+  assert.equal(afterConfirmation.body.confirmed, 1);
+  assert.equal((await request(1, '/gps-renewals/2/sms', {})).status, 409);
+  assert.deepEqual(sent, [1, 2]);
 });

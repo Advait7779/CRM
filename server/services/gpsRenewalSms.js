@@ -40,14 +40,13 @@ function smsRecipientsForFilter(records, filter, now = new Date()) {
   for (const group of groups.values()) {
     summary.duplicates += group.length - 1;
     if (dateOnly(group[0].nextDue) >= today) { summary.notExpired += 1; continue; }
+    if (group.some(record => record.confirmedAt || record.renewalDate)) { summary.confirmed += 1; continue; }
     if (group.some(record => record.expiredSmsStatus === 'sent')) { summary.alreadySent += 1; continue; }
     if (group.some(record => record.expiredSmsStatus === 'pending'
       && (!record.expiredSmsClaimedAt || now - new Date(record.expiredSmsClaimedAt) < 60 * 60 * 1000))) {
       summary.pending += 1; continue;
     }
-    const available = group.filter(record => !record.confirmedAt && !record.renewalDate);
-    if (!available.length) { summary.confirmed += 1; continue; }
-    const record = available.sort((a, b) => a.id - b.id).find(row => mobileFromContact(row.contactNo));
+    const record = group.sort((a, b) => a.id - b.id).find(row => mobileFromContact(row.contactNo));
     if (!record) { summary.missingMobile += 1; continue; }
     recipients.push(record);
   }
