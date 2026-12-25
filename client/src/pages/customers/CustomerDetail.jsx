@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Phone, Mail, MapPin, Upload, Download, Pencil, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { apiDelete, apiDownload, apiGet, apiPut, apiUpload } from '../../utils/api'
+import { apiDelete, apiDownload, apiGet, apiPost, apiPut, apiUpload } from '../../utils/api'
 import ConfirmDeleteModal from '../../components/ConfirmDeleteModal'
 
 function serviceList(value) {
@@ -13,6 +13,11 @@ function serviceList(value) {
 
 function money(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN')}`
+}
+
+function photoCount(value) {
+  if (!value) return 0
+  try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed.length : 1 } catch { return 1 }
 }
 
 export default function CustomerDetail() {
@@ -29,6 +34,10 @@ export default function CustomerDetail() {
   const [form, setForm] = useState({})
   const [uploading, setUploading] = useState(false)
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState(null)
+  const [vehicles, setVehicles] = useState([])
+  const [installations, setInstallations] = useState([])
+  const [vehicleForm, setVehicleForm] = useState({ vehicleNumber: '', deviceName: '', installerName: '', installedAt: '', expiresAt: '', address: '' })
+  const [photoJob, setPhotoJob] = useState(null)
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +52,13 @@ export default function CustomerDetail() {
   }, [id])
 
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    if (activeTab !== 'vehicles') return
+    Promise.all([apiGet(`/customers/${id}/vehicles`), apiGet(`/customers/${id}/installations`)]).then(([vehicleList, jobList]) => {
+      setVehicles(vehicleList)
+      setInstallations(jobList)
+    }).catch(error => toast.error(error.message))
+  }, [id, activeTab, relatedReload])
   useEffect(() => {
     const type = activeTab === 'services' ? 'renewals' : activeTab
     if (!['renewals', 'documents', 'invoices', 'tickets'].includes(type)) return
@@ -116,11 +132,21 @@ export default function CustomerDetail() {
     }
   }
 
+  const addVehicle = async event => {
+    event.preventDefault()
+    try {
+      await apiPost(`/customers/${id}/vehicles`, vehicleForm)
+      setVehicleForm({ vehicleNumber: '', deviceName: '', installerName: '', installedAt: '', expiresAt: '', address: '' })
+      setRelatedReload(value => value + 1)
+      toast.success('Vehicle saved')
+    } catch (error) { toast.error(error.message) }
+  }
+
   if (loading) return <div className="glass-card" style={{ padding: 30 }}>Loading customer...</div>
   if (!data) return <div className="glass-card" style={{ padding: 30 }}>Customer could not be loaded.</div>
 
-  const { customer, invoices, tickets, renewals } = data
-  const tabs = ['overview', 'services', 'documents', 'invoices', 'tickets']
+  const { customer, invoices, renewals } = data
+  const tabs = ['overview', 'vehicles', 'services', 'documents', 'invoices']
 
   return (
     <div className="animate-fade-in">
@@ -186,13 +212,26 @@ export default function CustomerDetail() {
             <h3 style={{ marginBottom: 18 }}>Relationship Summary</h3>
             <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
               <div><strong>{data.counts.invoices}</strong><div className="text-muted">Invoices</div></div>
-              <div><strong>{data.counts.tickets}</strong><div className="text-muted">Tickets</div></div>
               <div><strong>{data.counts.installations}</strong><div className="text-muted">Installations</div></div>
-              <div><strong>{data.counts.quotations}</strong><div className="text-muted">Quotations</div></div>
             </div>
           </div>
         </div>
       )}
+      {activeTab === 'vehicles' && <>
+        <div className="glass-card" style={{ padding: 20, marginBottom: 20 }}>
+          <h3 style={{ marginBottom: 14 }}>Add vehicle and device</h3>
+          <form onSubmit={addVehicle}><div className="form-grid-3">
+            <label className="form-group"><span className="form-label">Vehicle number *</span><input className="input-field" required value={vehicleForm.vehicleNumber} onChange={e => setVehicleForm({ ...vehicleForm, vehicleNumber: e.target.value.toUpperCase() })} /></label>
+            <label className="form-group"><span className="form-label">Device name *</span><input className="input-field" required value={vehicleForm.deviceName} onChange={e => setVehicleForm({ ...vehicleForm, deviceName: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">Installer</span><input className="input-field" value={vehicleForm.installerName} onChange={e => setVehicleForm({ ...vehicleForm, installerName: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">Installed date *</span><input className="input-field" type="date" required value={vehicleForm.installedAt} onChange={e => setVehicleForm({ ...vehicleForm, installedAt: e.target.value })} /></label>
+            <label className="form-group"><span className="form-label">Expiry date</span><input className="input-field" type="date" value={vehicleForm.expiresAt} onChange={e => setVehicleForm({ ...vehicleForm, expiresAt: e.target.value })} /><span className="text-muted">Defaults to one year after installation.</span></label>
+            <label className="form-group"><span className="form-label">Address</span><input className="input-field" value={vehicleForm.address} onChange={e => setVehicleForm({ ...vehicleForm, address: e.target.value })} /></label>
+          </div><button className="btn-primary" style={{ marginTop: 14 }}>Save vehicle</button></form>
+        </div>
+        <h3 style={{ marginBottom: 12 }}>Vehicles</h3><div style={{ overflowX: 'auto', marginBottom: 24 }}><table className="data-table"><thead><tr><th>Vehicle</th><th>Device</th><th>Installer</th><th>Installed</th><th>Expiry</th><th>Address</th><th>Photos</th></tr></thead><tbody>{vehicles.map(item => <tr key={item.id}><td>{item.vehicleNumber}</td><td>{item.deviceName}</td><td>{item.installerName || '—'}</td><td>{String(item.installedAt).slice(0, 10)}</td><td>{String(item.expiresAt).slice(0, 10)}</td><td>{item.address || '—'}</td><td>{item.installationId && item.Installations?.reportPhoto ? <button className="btn-secondary" onClick={() => setPhotoJob({ id: item.installationId, reportPhoto: item.Installations.reportPhoto })}>Photos ({photoCount(item.Installations.reportPhoto)})</button> : '—'}</td></tr>)}{!vehicles.length && <tr><td colSpan="7">No vehicles recorded.</td></tr>}</tbody></table></div>
+        <h3 style={{ marginBottom: 12 }}>Installation and service history</h3><div style={{ overflowX: 'auto' }}><table className="data-table"><thead><tr><th>Date</th><th>Type</th><th>Vehicle / Site</th><th>Technician</th><th>Service</th><th>Material</th><th>Status</th><th>Photos</th></tr></thead><tbody>{installations.map(item => <tr key={item.id}><td>{item.date ? String(item.date).slice(0, 10) : '—'}</td><td>{item.type}</td><td>{item.vehicle || item.site || '—'}</td><td>{item.installer || item.tech || '—'}</td><td>{item.serviceType || '—'}</td><td>{item.material || '—'}</td><td>{item.status}</td><td>{item.reportPhoto ? <button className="btn-secondary" onClick={() => setPhotoJob(item)}>Photos ({photoCount(item.reportPhoto)})</button> : '—'}</td></tr>)}{!installations.length && <tr><td colSpan="8">No installations recorded.</td></tr>}</tbody></table></div>
+      </>}
 
       {activeTab === 'services' && (
         <>
@@ -256,18 +295,8 @@ export default function CustomerDetail() {
         </div>
       )}
 
-      {activeTab === 'tickets' && (
-        <div className="table-pagination-shell" style={{ overflow: 'hidden' }}>
-          <PaginatedTable serverPagination={{ page: relatedPage, pageSize: relatedPageSize, total: relatedTotal, onPageChange: setRelatedPage, onPageSizeChange: size => { setRelatedPageSize(size); setRelatedPage(1) } }}><table className="data-table">
-            <thead><tr><th>Subject</th><th>Service</th><th>Priority</th><th>Status</th></tr></thead>
-            <tbody>
-              {tickets.map(item => <tr key={item.id}><td>{item.subject}</td><td>{item.service}</td><td>{item.priority}</td><td>{item.status}</td></tr>)}
-              {tickets.length === 0 && <tr><td colSpan="4">No service tickets.</td></tr>}
-            </tbody>
-          </table></PaginatedTable>
-        </div>
-      )}
 
+      {photoJob && <div className="modal-backdrop" onClick={() => setPhotoJob(null)}><div className="modal-box" onClick={e => e.stopPropagation()}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h3>Installation photos</h3><button className="btn-secondary" onClick={() => setPhotoJob(null)}>Close</button></div><div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>{Array.from({ length: photoCount(photoJob.reportPhoto) }, (_, index) => <button key={index} className="btn-secondary" onClick={() => apiDownload(`/installations/${photoJob.id}/proof/photo?index=${index}`, `installation-${photoJob.id}-photo-${index + 1}`).catch(error => toast.error(error.message))}>Download photo {index + 1}</button>)}</div></div></div>}
       <ConfirmDeleteModal
         isOpen={Boolean(confirmDeleteDoc)}
         onClose={() => setConfirmDeleteDoc(null)}

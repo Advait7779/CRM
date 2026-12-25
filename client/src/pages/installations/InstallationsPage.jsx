@@ -4,9 +4,10 @@ import { useCallback, useEffect, useState } from 'react'
 import ThemeDatePicker from '../../components/ThemeDatePicker'
 import { X, CheckCircle2, Plus, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { apiDelete, apiDownload, apiGet, apiPost, apiUpload } from '../../utils/api'
+import { apiDelete, apiDownload, apiGet, apiPost, apiPut, apiUpload } from '../../utils/api'
 import { useAuth } from '../../context/AuthContext'
 import ConfirmDeleteModal from '../../components/ConfirmDeleteModal'
+import CalibrationSection from './CalibrationSection'
 
 function proofPhotoCount(value) {
   if (!value) return 0
@@ -44,49 +45,66 @@ export default function InstallationsPage() {
   const canDelete = user?.role === 'super_admin'
 
   const [activeTab, setActiveTab] = useState(() => {
-    if (user?.role === 'cctv_technician') return 'cctv'
+    if (user?.role === 'cctv_technician' || user?.role === 'accounts') return 'cctv'
+    if (user?.role === 'website_developer') return 'website'
     return 'gps'
   })
   const [gpsList, setGpsList] = useState([])
   const [cctvList, setCctvList] = useState([])
+  const [websiteList, setWebsiteList] = useState([])
+  const [customerOptions, setCustomerOptions] = useState([])
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [total, setTotal] = useState(0)
   const [gpsModal, setGpsModal] = useState(false)
   const [cctvModal, setCctvModal] = useState(false)
+  const [websiteModal, setWebsiteModal] = useState(false)
   const [reportModalOpen, setReportModalOpen] = useState(false)
   const [selectedJob, setSelectedJob] = useState(null)
   const [proofJob, setProofJob] = useState(null)
+  const [paymentJob, setPaymentJob] = useState(null)
+  const [payments, setPayments] = useState([])
+  const [paymentForm, setPaymentForm] = useState({ amount: '', method: 'Cash', date: new Date().toISOString().slice(0, 10), reference: '' })
   const [installationToDelete, setInstallationToDelete] = useState(null)
   const [deletingInstallation, setDeletingInstallation] = useState(false)
   const [submittingReport, setSubmittingReport] = useState(false)
   const [reportForm, setReportForm] = useState({
-    cameras: 4, nvrSerial: '', photos: [null, null, null, null, null], note: ''
+    cameras: 4, nvrSerial: '', photos: Array(10).fill(null), note: ''
   })
 
   // GPS form state - direct input fields
   const [gpsForm, setGpsForm] = useState({
-    vehicle: '', customer: '', phone: '', email: '', location: '', deviceType: '', installer: '', date: '', testing: false, approval: false
+    customerId: '', vehicle: '', customer: '', phone: '', email: '', location: '', deviceType: '', installer: '', date: '', testing: false, approval: false
   })
 
   // CCTV form state - direct input fields
   const [cctvForm, setCctvForm] = useState({
-    customer: '', site: '', cameras: 4, dvr: 'Hikvision 8ch', tech: '', date: '', survey: false, signOff: false
+    customerId: '', customer: '', phone: '', site: '', serviceType: 'Installation', material: '', cameras: 4, dvr: 'Hikvision 8ch', tech: '', date: '', survey: false, signOff: false
   })
+  const [websiteForm, setWebsiteForm] = useState({ customerId: '', customer: '', domain: '', hosting: '', design: 'Pending', dev: 'Pending', goLive: '', date: '' })
 
   useEffect(() => {
-    if (user?.role === 'cctv_technician') {
+    if (!canManage) return
+    apiGet('/customers/options').then(setCustomerOptions).catch(error => toast.error(error.message))
+  }, [canManage])
+
+  useEffect(() => {
+    if (user?.role === 'cctv_technician' || user?.role === 'accounts') {
       setActiveTab('cctv')
     } else if (user?.role === 'gps_installer') {
       setActiveTab('gps')
+    } else if (user?.role === 'website_developer') {
+      setActiveTab('website')
     }
   }, [user?.role])
 
   const loadInstallations = useCallback(async () => {
+    if (activeTab === 'calibration') return
     try {
-      const type = activeTab === 'gps' ? 'GPS' : 'CCTV'
+      const type = activeTab === 'gps' ? 'GPS' : activeTab === 'website' ? 'Website' : 'CCTV'
       const result = await apiGet(`/installations?type=${type}&withTotal=1&page=${page}&pageSize=${pageSize}`)
       if (type === 'GPS') setGpsList(result.rows)
+      else if (type === 'Website') setWebsiteList(result.rows)
       else setCctvList(result.rows)
       setTotal(result.total)
     } catch (error) {
@@ -105,7 +123,7 @@ export default function InstallationsPage() {
       await loadInstallations()
       toast.success('GPS device allocation saved')
       setGpsModal(false)
-      setGpsForm({ vehicle: '', customer: '', phone: '', email: '', location: '', deviceType: '', installer: '', date: '', testing: false, approval: false })
+      setGpsForm({ customerId: '', vehicle: '', customer: '', phone: '', email: '', location: '', deviceType: '', installer: '', date: '', testing: false, approval: false })
     } catch (error) { toast.error(error.message) }
   }
 
@@ -118,7 +136,26 @@ export default function InstallationsPage() {
       await loadInstallations()
       toast.success('CCTV installation saved')
       setCctvModal(false)
-      setCctvForm({ customer: '', site: '', cameras: 4, dvr: 'Hikvision 8ch', tech: '', date: '', survey: false, signOff: false })
+      setCctvForm({ customerId: '', customer: '', phone: '', site: '', serviceType: 'Installation', material: '', cameras: 4, dvr: 'Hikvision 8ch', tech: '', date: '', survey: false, signOff: false })
+    } catch (error) { toast.error(error.message) }
+  }
+
+  const handleAddWebsite = async event => {
+    event.preventDefault()
+    try {
+      await apiPost('/installations', { ...websiteForm, type: 'Website', status: 'Pending' })
+      await loadInstallations()
+      setWebsiteModal(false)
+      setWebsiteForm({ customerId: '', customer: '', domain: '', hosting: '', design: 'Pending', dev: 'Pending', goLive: '', date: '' })
+      toast.success('Website project saved')
+    } catch (error) { toast.error(error.message) }
+  }
+
+  const updateWebsite = async (job, field, value) => {
+    try {
+      const updated = await apiPut(`/installations/${job.id}`, { [field]: value })
+      setWebsiteList(list => list.map(item => item.id === job.id ? updated : item))
+      toast.success('Website project updated')
     } catch (error) { toast.error(error.message) }
   }
 
@@ -130,6 +167,7 @@ export default function InstallationsPage() {
       await apiDelete(`/installations/${id}`)
       if (type === 'GPS') setGpsList(current => current.filter(job => job.id !== id))
       else setCctvList(current => current.filter(job => job.id !== id))
+      if (type === 'Website') setWebsiteList(current => current.filter(job => job.id !== id))
       await loadInstallations()
       setInstallationToDelete(null)
       toast.success('Installation deleted')
@@ -139,7 +177,7 @@ export default function InstallationsPage() {
 
   const handlePhotoChange = (index, file) => {
     setReportForm(f => {
-      const next = [...(f.photos || [null, null, null, null, null])]
+      const next = [...(f.photos || Array(10).fill(null))]
       next[index] = file || null
       return { ...f, photos: next }
     })
@@ -147,7 +185,7 @@ export default function InstallationsPage() {
 
   const handleRemovePhoto = (index) => {
     setReportForm(f => {
-      const next = [...(f.photos || [null, null, null, null, null])]
+      const next = [...(f.photos || Array(10).fill(null))]
       next[index] = null
       return { ...f, photos: next }
     })
@@ -169,8 +207,8 @@ export default function InstallationsPage() {
       body.append('reportNotes', reportForm.note || '')
 
       const selectedPhotos = (reportForm.photos || []).filter(Boolean)
-      if (selectedPhotos.length !== 5) {
-        return toast.error('Please upload all five proof images')
+      if (selectedPhotos.length < 1 || selectedPhotos.length > 10) {
+        return toast.error('Upload 1 to 10 proof images')
       }
       selectedPhotos.forEach(file => {
         body.append('photos', file)
@@ -184,6 +222,22 @@ export default function InstallationsPage() {
       setSelectedJob(null)
     } catch (error) { toast.error(error.message) }
     finally { setSubmittingReport(false) }
+  }
+
+  async function openPayments(job) {
+    setPaymentJob(job)
+    try { setPayments(await apiGet(`/installations/${job.id}/payments`)) }
+    catch (error) { toast.error(error.message) }
+  }
+
+  async function savePayment(event) {
+    event.preventDefault()
+    try {
+      await apiPost(`/installations/${paymentJob.id}/payments`, paymentForm)
+      setPayments(await apiGet(`/installations/${paymentJob.id}/payments`))
+      setPaymentForm({ amount: '', method: 'Cash', date: new Date().toISOString().slice(0, 10), reference: '' })
+      toast.success('Payment recorded')
+    } catch (error) { toast.error(error.message) }
   }
 
   const displayGpsList = isGpsInstaller
@@ -204,14 +258,17 @@ export default function InstallationsPage() {
         <div style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
           {canManage && activeTab === 'gps' && <button className="btn-primary" onClick={() => setGpsModal(true)}>+ Allocate GPS Device</button>}
           {canManage && activeTab === 'cctv' && <button className="btn-primary" onClick={() => setCctvModal(true)}>+ New CCTV Job</button>}
+          {canManage && activeTab === 'website' && <button className="btn-primary" onClick={() => setWebsiteModal(true)}>+ New Website Project</button>}
         </div>
       </div>
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 12, borderBottom: '1px solid var(--border-subtle)', paddingBottom: 1, marginBottom: 24, overflowX: 'auto' }}>
         {[
-          ...(!isCctvInstaller ? [{ id: 'gps', label: '🛰️ GPS Allocations' }] : []),
-          ...(!isGpsInstaller ? [{ id: 'cctv', label: '📹 CCTV Sites' }] : [])
+          ...(!isCctvInstaller && user?.role !== 'accounts' && user?.role !== 'website_developer' ? [{ id: 'gps', label: '🛰️ GPS Allocations' }] : []),
+          ...(!isGpsInstaller && user?.role !== 'website_developer' ? [{ id: 'cctv', label: '📹 CCTV Sites' }] : []),
+          ...(!isCctvInstaller && user?.role !== 'accounts' && user?.role !== 'website_developer' ? [{ id: 'calibration', label: 'Fuel Sensor Calibration' }] : []),
+          ...(!isGpsInstaller && !isCctvInstaller && user?.role !== 'accounts' ? [{ id: 'website', label: 'Website Projects' }] : [])
         ].map(t => (
           <button
             key={t.id}
@@ -283,7 +340,7 @@ export default function InstallationsPage() {
                         }}
                         onClick={() => {
                           setSelectedJob({ job: g, type: 'gps' })
-                          setReportForm({ cameras: 4, nvrSerial: '', photos: [null, null, null, null, null], note: '' })
+                          setReportForm({ cameras: 4, nvrSerial: '', photos: Array(10).fill(null), note: '' })
                           setReportModalOpen(true)
                         }}
                       >
@@ -315,6 +372,8 @@ export default function InstallationsPage() {
       )}
 
       {/* CCTV Content */}
+      {activeTab === 'website' && <div className="table-pagination-shell" style={{ overflowX: 'auto' }}><PaginatedTable serverPagination={{ page, pageSize, total, onPageChange: setPage, onPageSizeChange: size => { setPageSize(size); setPage(1) } }}><table className="data-table"><thead><tr><th>Customer</th><th>Domain</th><th>Hosting</th><th>Design</th><th>Development</th><th>Start date</th><th>Go live</th></tr></thead><tbody>{websiteList.map(job => <tr key={job.id}><td>{job.customer}</td><td>{job.domain || '—'}</td><td>{job.hosting || '—'}</td><td><select className="input-field" value={job.design || 'Pending'} onChange={e => updateWebsite(job, 'design', e.target.value)}><option>Pending</option><option>In Progress</option><option>Completed</option></select></td><td><select className="input-field" value={job.dev || 'Pending'} onChange={e => updateWebsite(job, 'dev', e.target.value)}><option>Pending</option><option>In Progress</option><option>Completed</option></select></td><td>{job.date ? String(job.date).slice(0, 10) : '—'}</td><td>{job.goLive ? String(job.goLive).slice(0, 10) : '—'}</td></tr>)}{!websiteList.length && <tr><td colSpan="7">No website projects.</td></tr>}</tbody></table></PaginatedTable></div>}
+      {activeTab === 'calibration' && <CalibrationSection />}
       {activeTab === 'cctv' && (
         <div className="table-pagination-shell" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
           <PaginatedTable serverPagination={{ page, pageSize, total, onPageChange: setPage, onPageSizeChange: size => { setPageSize(size); setPage(1) } }}><table className="data-table" style={{ minWidth: 800 }}>
@@ -322,6 +381,7 @@ export default function InstallationsPage() {
               <tr>
                 <th>Customer</th>
                 <th>Site Location</th>
+                <th>Service / Material</th>
                 <th>Camera Count</th>
                 <th>DVR/NVR Spec</th>
                 <th>Lead Technician</th>
@@ -333,7 +393,7 @@ export default function InstallationsPage() {
             <tbody>
               {displayCctvList.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
                     {isCctvInstaller ? 'No CCTV installation jobs assigned to you yet.' : 'No CCTV sites found.'}
                   </td>
                 </tr>
@@ -341,6 +401,7 @@ export default function InstallationsPage() {
                 <tr key={c.id}>
                   <td style={{ fontWeight: 600 }}>{c.customer}</td>
                   <td style={{ color: 'var(--text-secondary)', fontSize: 13 }}>{c.site}</td>
+                  <td style={{ color: 'var(--text-secondary)', fontSize: 13 }}>{c.serviceType || 'Installation'}{c.material ? ` · ${c.material}` : ''}</td>
                   <td style={{ fontWeight: 600 }}>{c.cameras}</td>
                   <td style={{ color: 'var(--text-secondary)', fontSize: 13 }}>{c.dvr}</td>
                   <td style={{ color: 'var(--text-secondary)' }}>{c.tech}</td>
@@ -351,6 +412,7 @@ export default function InstallationsPage() {
                     </span>
                   </td>
                   <td>
+                    <button type="button" className="btn-secondary" onClick={() => openPayments(c)} style={{ marginRight: 8 }}>Payments</button>
                     {c.status !== 'Completed' && (
                       <button
                         title="Sign-off CCTV Installation"
@@ -361,7 +423,7 @@ export default function InstallationsPage() {
                         }}
                         onClick={() => {
                           setSelectedJob({ job: c, type: 'cctv' })
-                          setReportForm({ cameras: c.cameras || 4, nvrSerial: c.dvr || '', photos: [null, null, null, null, null], note: '' })
+                          setReportForm({ cameras: c.cameras || 4, nvrSerial: c.dvr || '', photos: Array(10).fill(null), note: '' })
                           setReportModalOpen(true)
                         }}
                       >
@@ -404,13 +466,14 @@ export default function InstallationsPage() {
             </div>
             <form onSubmit={handleAddGps}>
               <div className="form-grid-2" style={{ marginBottom: 14 }}>
+                <div className="form-group"><label className="form-label">Link active customer</label><select className="input-field" value={gpsForm.customerId} onChange={e => { const match = customerOptions.find(item => String(item.id) === e.target.value); setGpsForm(f => ({ ...f, customerId: e.target.value, customer: match?.name || f.customer })) }}><option value="">Enter name below</option>{customerOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
                 <div className="form-group">
                   <label className="form-label">Vehicle Number *</label>
                   <input className="input-field" value={gpsForm.vehicle} onChange={e => setGpsForm(f => ({ ...f, vehicle: e.target.value.toUpperCase() }))} placeholder="MH-12-XX-XXXX" required />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Customer Name *</label>
-                  <input className="input-field" value={gpsForm.customer} onChange={e => setGpsForm(f => ({ ...f, customer: e.target.value }))} placeholder="Enter customer name" required />
+                  <input className="input-field" value={gpsForm.customer} onChange={e => setGpsForm(f => ({ ...f, customer: e.target.value, customerId: '' }))} placeholder="Enter customer name" required />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Customer Contact Number</label>
@@ -447,6 +510,7 @@ export default function InstallationsPage() {
       )}
 
       {/* CCTV Modal */}
+      {canManage && websiteModal && <ModalBackdrop className="modal-backdrop" onClick={() => setWebsiteModal(false)}><div className="modal-box" onClick={e => e.stopPropagation()}><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2>New website project</h2><button type="button" onClick={() => setWebsiteModal(false)}><X size={18} /></button></div><form onSubmit={handleAddWebsite} style={{ marginTop: 16 }}><div className="form-grid-2"><label className="form-group"><span className="form-label">Link active customer</span><select className="input-field" value={websiteForm.customerId} onChange={e => { const match = customerOptions.find(item => String(item.id) === e.target.value); setWebsiteForm(f => ({ ...f, customerId: e.target.value, customer: match?.name || f.customer })) }}><option value="">Enter name below</option>{customerOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label className="form-group"><span className="form-label">Customer *</span><input className="input-field" required value={websiteForm.customer} onChange={e => setWebsiteForm({ ...websiteForm, customer: e.target.value, customerId: '' })} /></label><label className="form-group"><span className="form-label">Domain</span><input className="input-field" value={websiteForm.domain} onChange={e => setWebsiteForm({ ...websiteForm, domain: e.target.value })} /></label><label className="form-group"><span className="form-label">Hosting</span><input className="input-field" value={websiteForm.hosting} onChange={e => setWebsiteForm({ ...websiteForm, hosting: e.target.value })} /></label><label className="form-group"><span className="form-label">Start date</span><input className="input-field" type="date" value={websiteForm.date} onChange={e => setWebsiteForm({ ...websiteForm, date: e.target.value })} /></label><label className="form-group"><span className="form-label">Planned go live</span><input className="input-field" type="date" value={websiteForm.goLive} onChange={e => setWebsiteForm({ ...websiteForm, goLive: e.target.value })} /></label></div><button className="btn-primary" style={{ marginTop: 16 }}>Save project</button></form></div></ModalBackdrop>}
       {canManage && cctvModal && (
         <ModalBackdrop className="modal-backdrop" onClick={() => setCctvModal(false)}>
           <div className="modal-box" onClick={e => e.stopPropagation()}>
@@ -458,10 +522,15 @@ export default function InstallationsPage() {
             </div>
             <form onSubmit={handleAddCctv}>
               <div className="form-grid-2" style={{ marginBottom: 14 }}>
+                <div className="form-group"><label className="form-label">Link active customer</label><select className="input-field" value={cctvForm.customerId} onChange={e => { const match = customerOptions.find(item => String(item.id) === e.target.value); setCctvForm(f => ({ ...f, customerId: e.target.value, customer: match?.name || f.customer })) }}><option value="">Enter name below</option>{customerOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
                 <div className="form-group">
                   <label className="form-label">Client Customer *</label>
-                  <input className="input-field" value={cctvForm.customer} onChange={e => setCctvForm(f => ({ ...f, customer: e.target.value }))} placeholder="Enter customer name" required />
+                  <input className="input-field" value={cctvForm.customer} onChange={e => setCctvForm(f => ({ ...f, customer: e.target.value, customerId: '' }))} placeholder="Enter customer name" required />
                 </div>
+                <div className="form-group"><label className="form-label">Contact Number</label><input className="input-field" value={cctvForm.phone} onChange={e => setCctvForm(f => ({ ...f, phone: e.target.value }))} /></div>
+                <div className="form-group"><label className="form-label">Service type</label><select className="input-field" value={cctvForm.serviceType} onChange={e => setCctvForm(f => ({ ...f, serviceType: e.target.value }))}><option>Installation</option><option>Service call</option><option>Repair</option></select></div>
+                <div className="form-group"><label className="form-label">Material / CCTV type</label><input className="input-field" value={cctvForm.material} onChange={e => setCctvForm(f => ({ ...f, material: e.target.value }))} /></div>
+                <div className="form-group"><label className="form-label">Service date</label><ThemeDatePicker value={cctvForm.date} onChange={e => setCctvForm(f => ({ ...f, date: e.target.value }))} /></div>
                 <div className="form-group">
                   <label className="form-label">NVR spec / Channel Count</label>
                   <input className="input-field" value={cctvForm.dvr} onChange={e => setCctvForm(f => ({ ...f, dvr: e.target.value }))} placeholder="e.g. Hikvision 8ch" />
@@ -489,6 +558,13 @@ export default function InstallationsPage() {
       )}
 
       {/* Job Completion & Proof of Work Modal */}
+      {paymentJob && <ModalBackdrop className="modal-backdrop" onClick={() => setPaymentJob(null)}>
+        <div className="modal-box" onClick={e => e.stopPropagation()}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h2>CCTV payments · {paymentJob.customer}</h2><button type="button" onClick={() => setPaymentJob(null)}><X size={18} /></button></div>
+          <div style={{ overflowX: 'auto', marginTop: 16 }}><table className="data-table"><thead><tr><th>Date</th><th>Method</th><th>Amount</th><th>Reference</th></tr></thead><tbody>{payments.map(row => <tr key={row.id}><td>{String(row.date).slice(0, 10)}</td><td>{row.method}</td><td>₹{Number(row.amount).toLocaleString('en-IN')}</td><td>{row.reference || '—'}</td></tr>)}{!payments.length && <tr><td colSpan="4">No payments recorded.</td></tr>}</tbody></table></div>
+          {['super_admin', 'director', 'accounts'].includes(user?.role) && <form onSubmit={savePayment} style={{ marginTop: 20 }}><h3 style={{ marginBottom: 12 }}>Record payment</h3><div className="form-grid-2"><label className="form-group"><span className="form-label">Amount *</span><input className="input-field" type="number" min="0.01" step="0.01" required value={paymentForm.amount} onChange={e => setPaymentForm({ ...paymentForm, amount: e.target.value })} /></label><label className="form-group"><span className="form-label">Method</span><select className="input-field" value={paymentForm.method} onChange={e => setPaymentForm({ ...paymentForm, method: e.target.value })}><option>Cash</option><option>Online</option></select></label><label className="form-group"><span className="form-label">Date</span><input className="input-field" type="date" required value={paymentForm.date} onChange={e => setPaymentForm({ ...paymentForm, date: e.target.value })} /></label><label className="form-group"><span className="form-label">Reference</span><input className="input-field" value={paymentForm.reference} onChange={e => setPaymentForm({ ...paymentForm, reference: e.target.value })} /></label></div><button className="btn-primary" style={{ marginTop: 12 }}>Record payment</button></form>}
+        </div>
+      </ModalBackdrop>}
       {reportModalOpen && selectedJob && (
         <ModalBackdrop className="modal-backdrop" onClick={() => setReportModalOpen(false)}>
           <div className="modal-box" onClick={e => e.stopPropagation()} style={{ maxWidth: 640 }}>
@@ -537,24 +613,24 @@ export default function InstallationsPage() {
                   </div>
                 )}
 
-                {/* 5 Proof Images Side by Side */}
+                {/* Installation proof images */}
                 <div className="form-group">
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                     <label className="form-label" style={{ marginBottom: 0, fontWeight: 600 }}>
-                      📸 Proof Images (Upload 5 Images Side by Side)
+                      📸 Proof Images (1 to 10)
                     </label>
                     <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {(reportForm.photos || []).filter(Boolean).length}/5 selected
+                      {(reportForm.photos || []).filter(Boolean).length}/10 selected
                     </span>
                   </div>
 
                   <div style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(5, 1fr)',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(90px, 1fr))',
                     gap: 10,
                     marginTop: 6
                   }}>
-                    {[0, 1, 2, 3, 4].map(idx => {
+                    {Array.from({ length: 10 }, (_, idx) => idx).map(idx => {
                       const file = reportForm.photos?.[idx]
                       return (
                         <div

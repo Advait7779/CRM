@@ -4,44 +4,35 @@ import { useAuth } from '../context/AuthContext'
 import { apiGet } from '../utils/api'
 import {
   LayoutDashboard, Users, UserCheck, Wrench, CreditCard,
-  RefreshCw, Package, UserCog,
-  CheckSquare, Calendar, ChevronDown, ChevronRight,
-  Shield, X, MessageSquare, ClipboardCheck, TableProperties
+  RefreshCw, Package, ChevronDown, ChevronRight,
+  Shield, X, MessageSquare, TableProperties, TrendingUp, Receipt
 } from 'lucide-react'
 
 const NAV_ITEMS = [
   { path: '/',          icon: LayoutDashboard, label: 'Dashboard',      end: true, color: '#3b82f6' },
-  { path: '/tasks',     icon: CheckSquare,     label: 'My Tasks',       color: '#10b981' },
-  { path: '/my-work',   icon: ClipboardCheck,  label: 'My Work & HR',   color: '#6366f1' },
-  { path: '/calendar',  icon: Calendar,        label: 'Calendar',       color: '#ef4444' },
   { path: '/chat',      icon: MessageSquare,   label: 'Chat',           color: '#10b981', isChat: true },
   { path: '/leads',     icon: Users,           label: 'Leads',          color: '#6366f1' },
   { path: '/facebook-leads', icon: TableProperties, label: 'Facebook Leads', color: '#3b82f6' },
   { path: '/customers', icon: UserCheck,       label: 'Customers',      color: '#10b981' },
+  { path: '/sales', icon: TrendingUp, label: 'Sales', color: '#22c55e' },
   { path: '/installations', icon: Wrench,          label: 'Installations',  color: '#8b5cf6' },
   { path: '/renewals',      icon: RefreshCw,       label: 'Renewals',       color: '#ec4899' },
   { path: '/accounts',      icon: CreditCard,      label: 'Accounts',       color: '#fb923c' },
+  { path: '/expenses', icon: Receipt, label: 'Expenses', color: '#f97316' },
   { path: '/inventory',    icon: Package,         label: 'Inventory',      color: '#10b981' },
   { path: '/users',        icon: Shield,          label: 'System Users',   color: '#f97316' },
-  {
-    label: 'Management', icon: Shield, color: '#06b6d4', children: [
-      { path: '/employees',  icon: UserCog,       label: 'Employees',      color: '#a78bfa' },
-      { path: '/hrms',       icon: ClipboardCheck,label: 'HRMS',           color: '#06b6d4' },
-    ]
-  },
 ]
 
 const PATH_ROLES = {
   '/leads': ['super_admin', 'director', 'sales_manager', 'sales_executive'],
   '/facebook-leads': ['super_admin', 'director', 'sales_manager', 'sales_executive'],
   '/customers': ['super_admin', 'director', 'sales_manager', 'sales_executive'],
-  '/installations': ['super_admin', 'director', 'installation_manager', 'gps_installer', 'cctv_technician', 'website_developer'],
+  '/installations': ['super_admin', 'director', 'installation_manager', 'gps_installer', 'cctv_technician', 'website_developer', 'accounts'],
+  '/sales': ['super_admin', 'director', 'sales_manager', 'sales_executive', 'accounts'],
+  '/expenses': ['super_admin', 'director', 'accounts'],
   '/renewals': ['super_admin', 'director', 'sales_manager', 'sales_executive', 'accounts'],
-  '/tickets': ['super_admin', 'director', 'support_executive', 'installation_manager', 'gps_installer', 'cctv_technician'],
   '/accounts': ['super_admin', 'director', 'accounts'],
-  '/inventory': ['super_admin', 'director', 'installation_manager', 'gps_installer', 'cctv_technician', 'website_developer'],
-  '/employees': ['super_admin', 'director'],
-  '/hrms': ['super_admin', 'director'],
+  '/inventory': ['super_admin', 'director', 'installation_manager', 'gps_installer', 'cctv_technician', 'website_developer', 'accounts'],
   '/users': ['super_admin', 'director']
 }
 

@@ -16,10 +16,12 @@ const users = [
 ];
 const leads = new Map([
   [11, { id: 11, name: 'New prospect', phone: '9000000011', source: 'Website', service: 'CCTV', justdialProduct: 'CCTV', status: 'New' }],
-  [12, { id: 12, name: 'Existing customer', phone: '9000000012', source: 'Website', service: 'GPS Tracking', justdialProduct: 'GPS & Fuel Sensor', status: 'Converted', convertedCustomerId: 7 }]
+  [12, { id: 12, name: 'Existing customer', phone: '9000000012', source: 'Website', service: 'GPS Tracking', justdialProduct: 'GPS & Fuel Sensor', status: 'Converted', convertedCustomerId: 7 }],
+  [13, { id: 13, name: 'GPS prospect', phone: '9000000014', source: 'Website', service: 'GPS Tracking', justdialProduct: 'GPS & Fuel Sensor', status: 'New' }]
 ]);
 const customers = new Map();
 const prisma = {
+  async $transaction(callback) { return callback(prisma); },
   users: {
     async findUnique({ where }) { return users.find(user => user.id === where.id) || null; },
     async findMany({ where, select }) {
@@ -37,6 +39,7 @@ const prisma = {
   },
   customers: {
     async findMany() { return [...customers.values()]; },
+    async findFirst({ where }) { return [...customers.values()].find(customer => customer.name.toLowerCase() === where.name.equals.toLowerCase() && customer.phone === where.phone) || null; },
     async findUnique({ where }) { return customers.get(where.id) || null; },
     async create({ data }) {
       const created = { id: customers.size + 1, ...data };
@@ -114,4 +117,8 @@ test('lead statuses persist, converted leads stay converted, and customer assign
   const updated = await request(`/customers/${created.data.id}`, { method: 'PUT', body: { assignedTo: 'Maya' } });
   assert.equal(updated.status, 200);
   assert.equal((await request(`/customers/${created.data.id}`)).data.assignedTo, 'Maya');
+  const won = await request('/leads/13', { method: 'PUT', body: { status: 'Won' } });
+  assert.equal(won.status, 200);
+  assert.ok(won.data.convertedCustomerId);
+  assert.equal(customers.get(won.data.convertedCustomerId).status, 'Active');
 });

@@ -16,6 +16,7 @@ ENV NODE_ENV=production
 ENV PORT=5001
 ENV TZ=Asia/Kolkata
 ENV APP_TIME_ZONE=Asia/Kolkata
+ENV UPLOAD_DIR=/app/uploads
 
 COPY server/package*.json ./server/
 RUN cd server && npm ci --omit=dev

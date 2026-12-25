@@ -98,6 +98,14 @@ export async function apiUpload(path, formData) {
   return handleResponse(res)
 }
 
+export async function apiGetBlob(path) {
+  const token = getActiveToken()
+  const headers = token ? { Authorization: `Bearer ${token}` } : {}
+  const res = await fetch(`${BASE}${path}`, { headers, credentials: 'include' })
+  if (!res.ok) await handleResponse(res)
+  return res.blob()
+}
+
 export async function apiDownload(path, filename) {
   const token = getActiveToken()
   const headers = token ? { Authorization: `Bearer ${token}` } : {}

@@ -1,7 +1,7 @@
 import PaginatedTable from '../../components/PaginatedTable'
 import ModalBackdrop from '../../components/ModalBackdrop'
 import { useState, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { apiDownload, apiGet, apiPost, apiPut } from '../../utils/api'
 import { useAuth } from '../../context/AuthContext'
 import ThemeSelect from '../../components/ThemeSelect'
@@ -17,6 +17,7 @@ const ACTION_STATUSES = [
   'Future Prospect',
   'Fake Enquiry',
   'Interested',
+  'Won',
   'Not Interested',
   'Follow-Up Required',
   "Didn't Answered"
@@ -162,6 +163,7 @@ export function LeadModal({ lead, onClose, onSave, isNew, isAdmin, productOption
 
 export default function LeadsPage() {
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const { user } = useAuth()
   const isAdmin = ['super_admin', 'director'].includes(user?.role)
   const [productOptions, setProductOptions] = useState([])
@@ -414,6 +416,7 @@ export default function LeadsPage() {
                           <UserCheck size={12} /> Converted
                         </span>
                       )}
+                      {l.convertedCustomerId && <button type="button" className="btn-secondary" style={{ padding: '4px 7px', fontSize: 11 }} onClick={() => navigate(`/sales?customerId=${l.convertedCustomerId}&leadId=${l.id}`)}>Record sale</button>}
                     </div>
                   </td>
                 </tr>

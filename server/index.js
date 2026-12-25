@@ -14,6 +14,7 @@ require('./config/env');
 const { connectDB, prisma } = require('./config/prisma');
 const { jsonReplacer } = require('./utils/prismaData');
 const apiRouter = require('./routes/api');
+const { router: crmExpansionRouter } = require('./routes/crmExpansion');
 const { createJustdialRouter } = require('./routes/justdial');
 const { createFacebookSheetRouter } = require('./routes/facebookSheet');
 const { startWebsiteSheetSync } = require('./services/websiteSheetSync');
@@ -84,6 +85,7 @@ app.use('/api', (req, res, next) => {
 });
 
 app.use('/api/facebook-sheet', createFacebookSheetRouter(prisma));
+app.use('/api', crmExpansionRouter);
 app.use('/api', apiRouter);
 
 app.get('/health/live', (req, res) => {

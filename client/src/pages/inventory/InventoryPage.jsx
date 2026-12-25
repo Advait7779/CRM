@@ -5,11 +5,15 @@ import { apiGet, apiPost } from '../../utils/api'
 import ThemeSelect from '../../components/ThemeSelect'
 import { Plus, Search, ArrowRight, ArrowLeft, Barcode } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useAuth } from '../../context/AuthContext'
 
 const money = value => '\u20B9' + Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 
 export default function InventoryPage() {
+  const { user } = useAuth()
+  const canManageStock = user?.role !== 'accounts'
+  const [stockReport, setStockReport] = useState([])
   const [stockList, setStockList] = useState([])
   const [customers, setCustomers] = useState([])
   const [itemOptions, setItemOptions] = useState([])
@@ -25,6 +29,10 @@ export default function InventoryPage() {
   const [modalInOpen, setModalInOpen] = useState(false)
   const [modalOutOpen, setModalOutOpen] = useState(false)
   const [modalNewItemOpen, setModalNewItemOpen] = useState(false)
+
+  useEffect(() => {
+    apiGet('/inventory/report').then(setStockReport).catch(error => toast.error(error.message))
+  }, [reload])
 
   useEffect(() => {
     let active = true
@@ -90,22 +98,6 @@ export default function InventoryPage() {
     }
   }
 
-  const printBarcode = item => {
-    const popup = window.open('', '_blank', 'width=480,height=320')
-    if (!popup) return toast.error('Allow pop-ups to print barcode labels')
-    popup.document.title = `Barcode ${item.barcode}`
-    popup.document.body.style.cssText = 'font-family:Arial;text-align:center;padding:40px'
-    const name = popup.document.createElement('h2')
-    name.textContent = item.name
-    const barcode = popup.document.createElement('div')
-    barcode.style.cssText = 'font-family:monospace;font-size:28px;letter-spacing:4px;border:2px solid #111;padding:20px'
-    barcode.textContent = item.barcode
-    const category = popup.document.createElement('p')
-    category.textContent = item.category
-    popup.document.body.append(name, barcode, category)
-    popup.requestAnimationFrame(() => popup.print())
-  }
-
   const handleStockIn = async (e) => {
     e.preventDefault()
     if (transIn.qty <= 0) return toast.error('Please enter a valid quantity')
@@ -152,7 +144,7 @@ export default function InventoryPage() {
           <h1 className="page-title">Inventory &amp; Stock</h1>
           <p className="page-subtitle">Track devices, cameras, DVR/NVR components, and SIM allocation logs.</p>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'nowrap', overflowX: 'auto', maxWidth: '100%' }}>
+        {canManageStock && <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'nowrap', overflowX: 'auto', maxWidth: '100%' }}>
           <button className="btn-secondary" style={{ whiteSpace: 'nowrap' }} onClick={() => setModalNewItemOpen(true)}><Plus size={16} /> New Item</button>
           <button className="btn-secondary" style={{ borderColor: '#ef4444', color: '#ef4444', whiteSpace: 'nowrap' }} onClick={() => setModalOutOpen(true)}>
             <ArrowLeft size={16} /> Stock Out (Issue)
@@ -160,8 +152,10 @@ export default function InventoryPage() {
           <button className="btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={() => setModalInOpen(true)}>
             <ArrowRight size={16} /> Stock In (Purchase)
           </button>
-        </div>
+        </div>}
       </div>
+
+      <div className="glass-card" style={{ padding: 16, marginBottom: 20 }}><h2 style={{ fontSize: 17, marginBottom: 12 }}>Stock report by product</h2><div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>{stockReport.map(row => <div key={row.category} style={{ padding: 14, minWidth: 160, border: '1px solid var(--border-subtle)', borderRadius: 10 }}><strong>{row.category}</strong><div>{row.units} units</div><small>{row.products} products</small></div>)}{!stockReport.length && <span className="text-muted">No stock recorded.</span>}</div></div>
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 12, borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: 1, marginBottom: 24, overflowX: 'auto' }}>
@@ -208,7 +202,6 @@ export default function InventoryPage() {
               <th>Minimum Alert Level</th>
               <th>Unit Cost</th>
               <th>Status</th>
-              <th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -228,11 +221,6 @@ export default function InventoryPage() {
                     <span className={`badge ${s.status === 'OK' ? 'badge-success' : s.status === 'Out of Stock' ? 'badge-danger' : 'badge-warning'}`}>
                       {s.status}
                     </span>
-                  </td>
-                  <td>
-                    <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => printBarcode(s)}>
-                      Print Barcode
-                    </button>
                   </td>
                 </tr>
               ))}
@@ -348,18 +336,14 @@ export default function InventoryPage() {
                 <div className="form-grid-2">
                   <div className="form-group">
                     <label className="form-label">Category *</label>
-                    <ThemeSelect
+                    <input
                       className="input-field"
+                      list="stock-categories"
                       value={newItemForm.category}
                       onChange={e => setNewItemForm(f => ({ ...f, category: e.target.value }))}
-                    >
-                      <option value="GPS Device">GPS Device</option>
-                      <option value="CCTV Camera">CCTV Camera</option>
-                      <option value="Hard Disk">Hard Disk</option>
-                      <option value="DVR/NVR">DVR/NVR</option>
-                      <option value="SIM Cards">SIM Cards</option>
-                      <option value="Accessories">Accessories</option>
-                    </ThemeSelect>
+                      required
+                    />
+                    <datalist id="stock-categories"><option value="GPS Device" /><option value="Fuel Sensor" /><option value="CCTV Camera" /><option value="Hard Disk" /><option value="DVR/NVR" /><option value="SIM Cards" /><option value="Accessories" /></datalist>
                   </div>
                   <div className="form-group">
                     <label className="form-label">SKU / Barcode *</label>

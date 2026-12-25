@@ -166,10 +166,10 @@ const RESOURCE_CONFIG = {
   },
   installations: {
     model: 'installations',
-    fields: ['type', 'customerId', 'customer', 'vehicle', 'imei', 'sim', 'phone', 'email', 'location', 'deviceType', 'installer', 'site', 'cameras', 'dvr', 'tech', 'domain', 'hosting', 'design', 'dev', 'goLive', 'date', 'status', 'reportNotes'],
+    fields: ['type', 'customerId', 'customer', 'vehicle', 'imei', 'sim', 'phone', 'email', 'location', 'deviceType', 'installer', 'site', 'serviceType', 'material', 'cameras', 'dvr', 'tech', 'domain', 'hosting', 'design', 'dev', 'goLive', 'date', 'status', 'reportNotes'],
     required: ['type', 'customer'],
     roles: OPERATIONS,
-    readRoles: [...OPERATIONS, ...SALES, ...SUPPORT]
+    readRoles: [...OPERATIONS, ...SALES, ...SUPPORT, ...FINANCE]
   },
   renewals: {
     model: 'renewals',
@@ -183,7 +183,7 @@ const RESOURCE_CONFIG = {
     fields: ['name', 'category', 'barcode', 'stock', 'min', 'price', 'status'],
     required: ['name', 'category', 'barcode'],
     roles: [...OPERATIONS, ...MANAGEMENT],
-    readRoles: [...OPERATIONS, ...MANAGEMENT]
+    readRoles: [...OPERATIONS, ...MANAGEMENT, ...FINANCE]
   },
   invoices: {
     model: 'invoices',
@@ -1146,8 +1146,10 @@ for (const [routeName, config] of Object.entries(RESOURCE_CONFIG)) {
             { installer: { equals: req.user.name, mode: 'insensitive' } }
           ];
         }
+      } else if (req.user.role === 'website_developer') {
+        where.type = 'Website';
       }
-      if (['GPS', 'CCTV'].includes(req.query.type) && !where.type) where.type = req.query.type;
+      if (['GPS', 'CCTV', 'Website'].includes(req.query.type) && !where.type) where.type = req.query.type;
     }
     if (req.query.customer && config.fields.includes('customer')) where.customer = req.query.customer;
     if (req.query.status && req.query.status !== 'All') where.status = prepareData(config.model, { status: req.query.status }).status;
@@ -1211,6 +1213,8 @@ for (const [routeName, config] of Object.entries(RESOURCE_CONFIG)) {
       } else if (req.user.role === 'cctv_technician') {
         const isAssigned = record.type === 'CCTV' && (record.tech?.toLowerCase() === req.user.name?.toLowerCase() || record.installer?.toLowerCase() === req.user.name?.toLowerCase());
         if (!isAssigned) return res.status(404).json({ message: 'Installation not found.' });
+      } else if (req.user.role === 'website_developer' && record.type !== 'Website') {
+        return res.status(404).json({ message: 'Installation not found.' });
       }
     }
     const compatibleRecord = (await restoreLegacyDecimalFields(config.model, [record]))[0];
@@ -1388,8 +1392,15 @@ for (const [routeName, config] of Object.entries(RESOURCE_CONFIG)) {
     const id = prismaId(config.model, req.params.id);
     const record = await delegate.findUnique({ where: { id }, ...(await compatibilitySelect(config.model)) });
     if (!record) return res.status(404).json({ message: `${routeName.slice(0, -1)} not found.` });
+    if (routeName === 'installations' && req.user.role === 'website_developer' && record.type !== 'Website') {
+      return res.status(404).json({ message: 'Installation not found.' });
+    }
     if (routeName === 'leads' && !canAccessLead(req.user, record)) return res.status(404).json({ message: 'Lead not found.' });
     const payload = cleanBody(req.body, config.fields.filter((field) => field !== 'id'));
+    if (routeName === 'installations' && req.user.role === 'website_developer'
+      && Object.keys(payload).some(field => !['design', 'dev', 'goLive', 'reportNotes'].includes(field))) {
+      return res.status(403).json({ message: 'Website developers can update website progress only.' });
+    }
     if (routeName === 'customers' && ['birthday', 'anniversary'].some(field => !validDateOnly(payload[field]))) {
       return res.status(400).json({ message: 'Birthday and anniversary must be valid dates.' });
     }
@@ -1500,6 +1511,24 @@ for (const [routeName, config] of Object.entries(RESOURCE_CONFIG)) {
     } else {
       updatedRecord = await delegate.update({ where: { id }, data: prepareData(config.model, payload), ...(await compatibilitySelect(config.model)) });
     }
+    if (routeName === 'leads' && payload.status === 'Won' && !record.convertedCustomerId
+      && classifyJustdialCategory(updatedRecord.service || record.service) === JUSTDIAL_PRODUCTS.GPS_FUEL) {
+      const customerId = await serializableTransaction(async tx => {
+        const current = await tx.leads.findUnique({ where: { id }, select: { convertedCustomerId: true } });
+        if (current?.convertedCustomerId) return current.convertedCustomerId;
+        let customer = await tx.customers.findFirst({ where: {
+          name: { equals: updatedRecord.name, mode: 'insensitive' }, phone: updatedRecord.phone
+        } });
+        if (!customer) customer = await tx.customers.create({ data: prepareData('customers', {
+          name: updatedRecord.name, phone: updatedRecord.phone, email: updatedRecord.email || null,
+          services: JSON.stringify([updatedRecord.service || 'GPS Tracking']),
+          assignedTo: updatedRecord.exec || req.user.name, status: 'Active'
+        }, { create: true }) });
+        await tx.leads.update({ where: { id }, data: { convertedCustomerId: customer.id } });
+        return customer.id;
+      });
+      updatedRecord = { ...updatedRecord, convertedCustomerId: customerId };
+    }
     await audit(req, 'update', routeName, record.id, { fields: Object.keys(payload) });
     if (routeName === 'tasks') {
       if (payload.assignedTo && payload.assignedTo !== record.assignedTo) {
@@ -1573,7 +1602,9 @@ for (const [routeName, config] of Object.entries(RESOURCE_CONFIG)) {
         prisma.tickets.count({ where: { customer: record.name } }),
         prisma.renewals.count({ where: { customer: record.name } }),
         prisma.installations.count({ where: { customer: record.name } }),
-        prisma.quotations.count({ where: { customer: record.name } })
+        prisma.quotations.count({ where: { customer: record.name } }),
+        prisma.salesRecords.count({ where: { customerId: record.id } }),
+        prisma.customerVehicles.count({ where: { customerId: record.id } })
       ]);
       if (relatedCount.some(Boolean)) {
         return res.status(409).json({ message: 'Customer has related business records. Mark the customer inactive instead of deleting it.' });
@@ -1582,6 +1613,9 @@ for (const [routeName, config] of Object.entries(RESOURCE_CONFIG)) {
     if (routeName === 'invoices') {
       const paymentCount = await prisma.payments.count({ where: { invoiceId: record.id } });
       if (paymentCount) return res.status(409).json({ message: 'Paid or partially paid invoices cannot be deleted.' });
+    }
+    if (routeName === 'installations' && await prisma.installationPayments.count({ where: { installationId: record.id } })) {
+      return res.status(409).json({ message: 'This installation has payment records and cannot be deleted.' });
     }
     await delegate.delete({ where: { id }, ...(await compatibilitySelect(config.model)) });
     if (routeName === 'installations') {
@@ -1618,8 +1652,10 @@ router.post('/leads/:id/convert', authMiddleware, checkRole(SALES), asyncHandler
       throw error;
     }
 
-    // Check if a customer with this name already exists
-    let customer = await tx.customers.findFirst({ where: { name: lead.name } });
+    // Match both identity fields so customers with the same name stay separate.
+    let customer = await tx.customers.findFirst({ where: {
+      name: { equals: lead.name, mode: 'insensitive' }, phone: lead.phone || ''
+    } });
     if (!customer) {
       customer = await tx.customers.create({
         data: prepareData('customers', {
@@ -1635,7 +1671,7 @@ router.post('/leads/:id/convert', authMiddleware, checkRole(SALES), asyncHandler
 
     const updatedLead = await tx.leads.update({
       where: { id: lead.id },
-      data: prepareData('leads', { status: 'Converted' })
+      data: prepareData('leads', { status: 'Converted', convertedCustomerId: customer.id })
     });
     return { lead: updatedLead, customer };
   });
@@ -2169,7 +2205,7 @@ const upload = multer({
       callback(null, `${crypto.randomUUID()}${ext}`);
     }
   }),
-  limits: { fileSize: 50 * 1024 * 1024, files: 6 },
+  limits: { fileSize: 50 * 1024 * 1024, files: 11 },
   fileFilter: (req, file, callback) => {
     callback(null, true);
   }
@@ -2240,8 +2276,8 @@ router.post(
   authMiddleware,
   checkRole([...ADMIN, 'installation_manager', 'gps_installer', 'cctv_technician']),
   upload.fields([
-    { name: 'photos', maxCount: 5 },
-    { name: 'photo', maxCount: 5 },
+    { name: 'photos', maxCount: 10 },
+    { name: 'photo', maxCount: 10 },
     { name: 'signature', maxCount: 1 }
   ]),
   asyncHandler(async (req, res) => {
@@ -2275,10 +2311,11 @@ router.post(
       payload.cameras = payload.cameras === '' || payload.cameras === null ? 0 : Number.parseInt(payload.cameras, 10) || 0;
     }
     payload.status = 'Completed';
+    if (installation.type === 'GPS' && !installation.date) payload.date = toDateOnly(currentDateOnly());
     const photoFiles = proofImages;
-    if (photoFiles.length !== 5) {
+    if (photoFiles.length < 1 || photoFiles.length > 10) {
       for (const file of uploadedFiles) fs.unlink(file.path, () => {});
-      return res.status(400).json({ message: 'Five proof images are required to complete a job.' });
+      return res.status(400).json({ message: 'Upload between 1 and 10 proof images to complete a job.' });
     }
 
     if (photoFiles.length > 0) {
@@ -2287,10 +2324,29 @@ router.post(
     if (req.files?.signature?.[0]) payload.reportSignature = req.files.signature[0].filename;
     let updatedInstallation;
     try {
-      updatedInstallation = await prisma.installations.update({
-        where: { id: installation.id },
-        data: prepareData('installations', payload)
-      });
+      const complete = async tx => {
+        const updated = await tx.installations.update({
+          where: { id: installation.id }, data: prepareData('installations', payload)
+        });
+        if (updated.type === 'GPS' && updated.customerId && updated.vehicle && updated.date) {
+          const installedAt = toDateOnly(dateOnly(updated.date));
+          const expiresAt = new Date(installedAt);
+          expiresAt.setUTCFullYear(expiresAt.getUTCFullYear() + 1);
+          await tx.customerVehicles.upsert({
+            where: { installationId: updated.id },
+            create: { customerId: updated.customerId, installationId: updated.id,
+              vehicleNumber: updated.vehicle, deviceName: updated.deviceType || 'GPS device',
+              installerName: updated.installer || null, installedAt, expiresAt,
+              address: updated.location || null },
+            update: { customerId: updated.customerId, vehicleNumber: updated.vehicle,
+              deviceName: updated.deviceType || 'GPS device', installerName: updated.installer || null,
+              installedAt, expiresAt, address: updated.location || null }
+          });
+        }
+        return updated;
+      };
+      updatedInstallation = installation.type === 'GPS' && installation.customerId && installation.vehicle && (installation.date || payload.date)
+        ? await prisma.$transaction(complete) : await complete(prisma);
     } catch (error) {
       for (const file of uploadedFiles) fs.unlink(file.path, () => {});
       throw error;
@@ -2317,9 +2373,10 @@ router.post(
   })
 );
 
-router.get('/installations/:id/proof/:kind', authMiddleware, checkRole([...OPERATIONS, ...SALES, ...SUPPORT]), asyncHandler(async (req, res) => {
+router.get('/installations/:id/proof/:kind', authMiddleware, checkRole([...OPERATIONS, ...SALES, ...SUPPORT, ...FINANCE]), asyncHandler(async (req, res) => {
   const installation = await prisma.installations.findUnique({ where: { id: Number(req.params.id) } });
   if (!installation) return res.status(404).json({ message: 'Installation not found.' });
+  if (req.user.role === 'website_developer' && installation.type !== 'Website') return res.status(404).json({ message: 'Installation not found.' });
   if ((req.user.role === 'gps_installer' || req.user.role === 'cctv_technician') && !canAccessInstallationProof(req.user, installation)) {
     return res.status(404).json({ message: 'Installation not found.' });
   }

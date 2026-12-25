@@ -34,6 +34,7 @@ const prisma = {
       return job;
     }
   },
+  installationPayments: { async count({ where }) { return where.installationId === 12 ? 1 : 0; } },
   activityLogs: { async create() { return {}; } },
   async $queryRaw() { return [{ column_name: 'id', data_type: 'integer' }]; }
 };
@@ -68,6 +69,8 @@ test('only Super Admin can delete an installation and its proof, without deletin
   assert.equal((await remove(1, 99)).status, 404);
   assert.equal((await remove(1, 11)).status, 200);
   assert.deepEqual(deleted, [11]);
+  assert.equal(jobs.has(12), true);
+  assert.equal((await remove(1, 12)).status, 409);
   assert.equal(jobs.has(12), true);
   for (const file of ['proof-a.jpg', 'proof-b.jpg']) {
     for (let attempt = 0; attempt < 20 && fs.existsSync(path.join(uploadDir, file)); attempt += 1) {

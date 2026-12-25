@@ -100,6 +100,8 @@ model Customers {
   Quotations            Quotations[]
   Renewals              Renewals[]
   Tickets               Tickets[]
+  SalesRecords           SalesRecords[]
+  CustomerVehicles       CustomerVehicles[]
 
   @@index([name], map: "customers_name")
   @@index([status], map: "customers_status")
@@ -143,6 +145,8 @@ model Installations {
   deviceType      String?                    @db.VarChar(255)
   installer       String?                    @db.VarChar(255)
   site            String?
+  serviceType     String?                    @db.VarChar(100)
+  material        String?
   cameras         Int?                       @default(0)
   dvr             String?                    @db.VarChar(255)
   tech            String?                    @db.VarChar(255)
@@ -160,6 +164,8 @@ model Installations {
   updatedAt       DateTime                   @db.Timestamptz(6)
   Customers       Customers?                 @relation(fields: [customerId], references: [id], onDelete: Restrict)
   FieldVisits     FieldVisits[]
+  CustomerVehicles CustomerVehicles[]
+  InstallationPayments InstallationPayments[]
 
   @@index([customerId], map: "installations_customer_id")
   @@index([date], map: "installations_date")
@@ -250,6 +256,7 @@ model Leads {
   createdAt           DateTime           @db.Timestamptz(6)
   updatedAt           DateTime           @db.Timestamptz(6)
   Customers           Customers?         @relation(fields: [convertedCustomerId], references: [id], onDelete: SetNull)
+  SalesRecords        SalesRecords[]
 
   @@index([convertedCustomerId], map: "leads_converted_customer_id")
   @@index([createdAt], map: "leads_created_at")
@@ -449,6 +456,98 @@ model Users {
   tokenVersion Int      @default(0)
   justdialProducts Json  @default("[]")
   Tasks        Tasks[]
+  SalesRecords SalesRecords[]
+}
+
+model SalesRecords {
+  id              Int       @id @default(autoincrement())
+  leadId          Int?
+  customerId      Int
+  salespersonId   Int
+  deviceName      String    @db.VarChar(255)
+  address         String?
+  amount          Decimal   @db.Decimal(14, 2)
+  paymentAmount   Decimal?  @db.Decimal(14, 2)
+  paymentProof    String?   @db.VarChar(255)
+  soldAt          DateTime  @db.Date
+  installedAt     DateTime? @db.Date
+  notes           String?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(6)
+  Leads           Leads?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  Customers       Customers @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  Users           Users     @relation(fields: [salespersonId], references: [id], onDelete: Restrict)
+
+  @@index([salespersonId, soldAt])
+  @@index([leadId])
+  @@index([soldAt])
+  @@index([customerId])
+}
+
+model CustomerVehicles {
+  id              Int       @id @default(autoincrement())
+  customerId      Int
+  installationId  Int?      @unique
+  vehicleNumber   String    @db.VarChar(80)
+  deviceName      String    @db.VarChar(255)
+  installerName   String?   @db.VarChar(255)
+  installedAt     DateTime  @db.Date
+  expiresAt       DateTime  @db.Date
+  address         String?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(6)
+  Customers       Customers @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  Installations   Installations? @relation(fields: [installationId], references: [id], onDelete: SetNull)
+  FuelCalibrations FuelCalibrations[]
+
+  @@index([customerId, installedAt])
+  @@index([vehicleNumber])
+  @@index([expiresAt])
+}
+
+model FuelCalibrations {
+  id              Int       @id @default(autoincrement())
+  customerVehicleId Int?
+  vehicleNumber   String    @db.VarChar(80)
+  sensorSerial    String?   @db.VarChar(100)
+  calibratedAt    DateTime  @db.Date
+  tankCapacity    Decimal?  @db.Decimal(14, 2)
+  notes           String?
+  importedBy      String?   @db.VarChar(255)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+  CustomerVehicles CustomerVehicles? @relation(fields: [customerVehicleId], references: [id], onDelete: SetNull)
+
+  @@index([vehicleNumber, calibratedAt])
+}
+
+model InstallationPayments {
+  id              Int       @id @default(autoincrement())
+  installationId  Int
+  amount          Decimal   @db.Decimal(14, 2)
+  method          String    @db.VarChar(20)
+  date            DateTime  @db.Date
+  reference       String?   @db.VarChar(255)
+  recordedBy      String?   @db.VarChar(255)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+  Installations   Installations @relation(fields: [installationId], references: [id], onDelete: Restrict)
+
+  @@index([installationId, date])
+}
+
+model ExpenseRecords {
+  id              Int       @id @default(autoincrement())
+  category        String    @db.VarChar(40)
+  item            String    @db.VarChar(100)
+  vendor          String?   @db.VarChar(255)
+  amount          Decimal   @db.Decimal(14, 2)
+  date            DateTime  @db.Date
+  notes           String?
+  receipt         String?   @db.VarChar(255)
+  recordedBy      String?   @db.VarChar(255)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([category, date])
+  @@index([date])
 }
 
 model LeaveRequests {

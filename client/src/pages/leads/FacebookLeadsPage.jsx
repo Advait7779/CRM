@@ -168,12 +168,13 @@ export default function FacebookLeadsPage() {
     const key = rowNumber === null ? `crm:${lead.id}` : `sheet:${selected}:${rowNumber}`
     setSavingStatusKey(key)
     try {
-      if (rowNumber === null) await apiPut(`/leads/${lead.id}`, { status: nextStatus })
+      let updatedLead = null
+      if (rowNumber === null) updatedLead = await apiPut(`/leads/${lead.id}`, { status: nextStatus })
       else await apiPut(`/facebook-sheet/tabs/${selected}/rows/${rowNumber}/status`, { status: nextStatus })
       setData(previous => {
         if (!previous || (rowNumber === null ? Boolean(previous.tab) : String(previous.tab?.gid) !== selected)) return previous
         return { ...previous, rows: previous.rows.map(row =>
-          rowNumber === null ? row.id === lead.id ? { ...row, status: nextStatus } : row
+          rowNumber === null ? row.id === lead.id ? { ...row, ...updatedLead } : row
             : row.rowNumber === rowNumber ? { ...row, status: nextStatus,
               crm: row.crm ? { ...row.crm, status: nextStatus } : null } : row) }
       })
@@ -203,6 +204,7 @@ export default function FacebookLeadsPage() {
           borderRadius: '6px', padding: '0 18px 0 7px', background: `${color}12`, border: `1px solid ${color}40`, color }}>
         {!ACTION_STATUSES.includes(status) && <option value={status}>{status}</option>}
         {ACTION_STATUSES.map(option => <option key={option} value={option}>{option}</option>)}
+        {rowNumber === null && <option value="Won">Won</option>}
       </ThemeSelect>}
       {!converted ? <button type="button" onClick={() => linked && setConvertLead({ ...crm, name })} disabled={!linked}
         title={linked ? 'Convert Lead to Active Customer' : 'Sync this row into CRM to convert it'}

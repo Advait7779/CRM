@@ -14,14 +14,10 @@ const CustomersPage = lazy(() => import('./pages/customers/CustomersPage'))
 const CustomerDetail = lazy(() => import('./pages/customers/CustomerDetail'))
 const InstallationsPage = lazy(() => import('./pages/installations/InstallationsPage'))
 const AccountsPage = lazy(() => import('./pages/accounts/AccountsPage'))
+const ExpensesPage = lazy(() => import('./pages/accounts/ExpensesPage'))
+const SalesPage = lazy(() => import('./pages/sales/SalesPage'))
 const RenewalsPage = lazy(() => import('./pages/renewals/RenewalsPage'))
-const TicketsPage = lazy(() => import('./pages/tickets/TicketsPage'))
 const InventoryPage = lazy(() => import('./pages/inventory/InventoryPage'))
-const EmployeesPage = lazy(() => import('./pages/employees/EmployeesPage'))
-const MyWorkPage = lazy(() => import('./pages/employees/MyWorkPage'))
-const HRManagementPage = lazy(() => import('./pages/employees/HRManagementPage'))
-const TasksPage = lazy(() => import('./pages/tasks/TasksPage'))
-const CalendarPage = lazy(() => import('./pages/calendar/CalendarPage'))
 const ChatPage = lazy(() => import('./pages/chat/ChatPage'))
 const ProfilePage = lazy(() => import('./pages/profile/ProfilePage'))
 const UsersPage = lazy(() => import('./pages/users/UsersPage'))
@@ -51,14 +47,16 @@ function AppRoutes() {
         <Route path="quotations" element={<Navigate to="/customers" replace />} />
         <Route path="installations" element={<InstallationsPage />} />
         <Route path="accounts" element={<AccountsPage />} />
+        <Route path="expenses" element={<ExpensesPage />} />
+        <Route path="sales" element={<SalesPage />} />
         <Route path="renewals" element={<RenewalsPage />} />
-        <Route path="tickets" element={<TicketsPage />} />
+        <Route path="tickets" element={<Navigate to="/customers" replace />} />
         <Route path="inventory" element={<InventoryPage />} />
-        <Route path="employees" element={<EmployeesPage />} />
-        <Route path="my-work" element={<MyWorkPage />} />
-        <Route path="hrms" element={<HRManagementPage />} />
-        <Route path="tasks" element={<TasksPage />} />
-        <Route path="calendar" element={<CalendarPage />} />
+        <Route path="employees" element={<Navigate to="/users" replace />} />
+        <Route path="my-work" element={<Navigate to="/" replace />} />
+        <Route path="hrms" element={<Navigate to="/" replace />} />
+        <Route path="tasks" element={<Navigate to="/" replace />} />
+        <Route path="calendar" element={<Navigate to="/" replace />} />
         <Route path="chat" element={<ChatPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="users" element={<UsersPage />} />
