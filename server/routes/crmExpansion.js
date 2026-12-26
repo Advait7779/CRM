@@ -78,7 +78,7 @@ router.get('/dashboard/overview', authMiddleware, asyncRoute(async (req, res) =>
     canSales ? prisma.salesRecords.count({ where: saleWhere }) : null,
     canSales ? prisma.salesRecords.aggregate({ where: saleWhere, _sum: { amount: true, paymentAmount: true } }) : null,
     canSales ? prisma.salesRecords.findMany({ where: recentSaleWhere, orderBy: [{ soldAt: 'desc' }, { id: 'desc' }], take: 5,
-      select: { id: true, soldAt: true, amount: true, paymentAmount: true, deviceName: true,
+      select: { id: true, soldAt: true, amount: true, paymentAmount: true, deviceName: true, customerName: true,
         Customers: { select: { name: true } }, Users: { select: { name: true } } } }) : [],
     canExpenses ? prisma.expenseRecords.count({ where: { date: monthRange } }) : null,
     canExpenses ? prisma.expenseRecords.aggregate({ where: { date: monthRange }, _sum: { amount: true } }) : null,
@@ -119,7 +119,7 @@ router.get('/dashboard/overview', authMiddleware, asyncRoute(async (req, res) =>
   res.json({ month,
     sales: canSales ? { count: saleCount, amount: Number(saleSum._sum.amount || 0),
       received: Number(saleSum._sum.paymentAmount || 0), recent: recentSales.map(row => ({
-        id: row.id, date: dateOnly(row.soldAt), customer: row.Customers?.name || '—',
+        id: row.id, date: dateOnly(row.soldAt), customer: row.customerName || row.Customers?.name || '—',
         salesperson: row.Users?.name || '—', device: row.deviceName,
         amount: Number(row.amount), received: Number(row.paymentAmount || 0) })) } : null,
     expenses: canExpenses ? { count: expenseCount, amount: Number(expenseSum._sum.amount || 0) } : null,
@@ -160,23 +160,27 @@ router.get('/sales-records/report', authMiddleware, checkRole([...SALES, ...FINA
 }));
 
 router.post('/sales-records', authMiddleware, checkRole(SALES), asyncRoute(async (req, res) => {
-  const customerId = idOf(req.body.customerId);
+  const customerId = req.body.customerId ? idOf(req.body.customerId) : null;
   const salespersonId = req.user.role === 'sales_executive' ? req.user.id : idOf(req.body.salespersonId || req.user.id);
   const [customer, salesperson] = await Promise.all([
-    prisma.customers.findUnique({ where: { id: customerId }, select: { id: true } }),
+    customerId ? prisma.customers.findUnique({ where: { id: customerId }, select: { id: true, name: true } }) : null,
     prisma.users.findUnique({ where: { id: salespersonId }, select: { id: true, role: true } })
   ]);
-  if (!customer || !salesperson || !SALES.includes(salesperson.role)) bad('Select a valid customer and salesperson.');
+  if (customerId && !customer) bad('Customer not found.');
+  if (!salesperson || !SALES.includes(salesperson.role)) bad('Select a valid salesperson.');
+  const customerName = String(req.body.customerName || customer?.name || '').trim();
+  if (!customerName || customerName.length > 255) bad('Enter a customer name (up to 255 characters).');
+  if (customer && customer.name.trim().toLowerCase() !== customerName.toLowerCase()) bad('Customer name does not match the linked customer.');
   const leadId = req.body.leadId ? idOf(req.body.leadId) : null;
   if (leadId) {
     const lead = await prisma.leads.findUnique({ where: { id: leadId }, select: { convertedCustomerId: true, status: true } });
-    if (!lead || lead.convertedCustomerId !== customerId || !['Won', 'Converted'].includes(lead.status)) bad('The lead must be won and linked to this customer.');
+    if (!customerId || !lead || lead.convertedCustomerId !== customerId || !['Won', 'Converted'].includes(lead.status)) bad('The lead must be won and linked to this customer.');
   }
   const deviceName = String(req.body.deviceName || '').trim();
   if (!deviceName || deviceName.length > 255) bad('Device name is required.');
   const address = String(req.body.address || '').trim();
   if (!address || address.length > 1000) bad('Enter a customer address or location (up to 1000 characters).');
-  const record = await prisma.salesRecords.create({ data: { customerId, salespersonId, leadId, deviceName,
+  const record = await prisma.salesRecords.create({ data: { customerId, customerName, salespersonId, leadId, deviceName,
     address,
     amount: money(req.body.amount), paymentAmount: optionalMoney(req.body.paymentAmount),
     soldAt: requiredDate(req.body.soldAt || currentDateOnly()), installedAt: optionalDate(req.body.installedAt),

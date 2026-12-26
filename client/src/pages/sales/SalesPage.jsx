@@ -18,7 +18,7 @@ const displayDate = value => {
     ? new Date(`${date}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
     : '—'
 }
-const emptyForm = () => ({ customerId: '', leadId: '', salespersonId: '', address: '', deviceName: '', amount: '', paymentAmount: '', soldAt: localDateString(), installedAt: '', notes: '' })
+const emptyForm = () => ({ customerId: '', customerName: '', leadId: '', salespersonId: '', address: '', deviceName: '', amount: '', paymentAmount: '', soldAt: localDateString(), installedAt: '', notes: '' })
 
 export default function SalesPage() {
   const { user } = useAuth()
@@ -78,7 +78,8 @@ export default function SalesPage() {
       setStaff(users.filter(item => ['super_admin', 'director', 'sales_manager', 'sales_executive'].includes(item.role)))
       setForm(current => {
         const customer = list.find(item => String(item.id) === String(current.customerId))
-        return customer && !current.address ? { ...current, address: customer.address || '' } : current
+        return customer ? { ...current, customerName: current.customerName || customer.name,
+          address: current.address || customer.address || '' } : current
       })
     }).catch(error => toast.error(error.message))
   }, [])
@@ -91,8 +92,8 @@ export default function SalesPage() {
 
   async function save(event) {
     event.preventDefault()
-    if (!form.customerId || (user?.role !== 'sales_executive' && !form.salespersonId) || !form.soldAt || !form.address.trim()) {
-      toast.error('Select a customer and salesperson, then enter an address and sale date.')
+    if (!form.customerName.trim() || (user?.role !== 'sales_executive' && !form.salespersonId) || !form.soldAt || !form.address.trim()) {
+      toast.error('Enter a customer name and address, then select a salesperson and sale date.')
       return
     }
     setSaving(true)
@@ -128,7 +129,7 @@ export default function SalesPage() {
     try {
       const image = await apiGetBlob(`/sales-records/${row.id}/proof`)
       if (!image.type.startsWith('image/')) throw new Error('Payment proof is not an image.')
-      setProofPreview({ url: URL.createObjectURL(image), customer: row.Customers?.name || 'Customer' })
+      setProofPreview({ url: URL.createObjectURL(image), customer: row.customerName || row.Customers?.name || 'Customer' })
     } catch (error) { toast.error(error.message) }
     finally { setViewingProofId(null) }
   }
@@ -163,14 +164,14 @@ export default function SalesPage() {
             <thead><tr><th>Date</th><th>Customer</th><th>Address / location</th><th>Salesperson</th><th>Device / service</th><th>Sale amount</th><th>Received</th><th>Payment proof</th></tr></thead>
             <tbody>{rows.map(row => <tr key={row.id}>
               <td>{displayDate(row.soldAt)}</td>
-              <td><strong>{row.Customers?.name || '—'}</strong>{row.Customers?.phone && <small>{row.Customers.phone}</small>}</td>
+              <td><strong>{row.customerName || row.Customers?.name || '—'}</strong>{row.Customers?.phone && <small>{row.Customers.phone}</small>}</td>
               <td className="sales-address" title={row.address || row.Customers?.address || ''}>{row.address || row.Customers?.address || '—'}</td>
               <td>{row.Users?.name || '—'}</td>
               <td>{row.deviceName}</td>
               <td className="sales-amount">{currency(row.amount)}</td>
               <td>{currency(row.paymentAmount)}</td>
               <td><div className="sales-proof-actions">
-                {row.paymentProof && <button type="button" className="sales-icon-button" title="View payment proof" aria-label={`View payment proof for ${row.Customers?.name || 'customer'}`} disabled={viewingProofId === row.id} onClick={() => viewProof(row)}><Eye size={15} /></button>}
+                {row.paymentProof && <button type="button" className="sales-icon-button" title="View payment proof" aria-label={`View payment proof for ${row.customerName || row.Customers?.name || 'customer'}`} disabled={viewingProofId === row.id} onClick={() => viewProof(row)}><Eye size={15} /></button>}
                 {canCreate && <label className="sales-icon-button" title={row.paymentProof ? 'Replace payment proof' : 'Upload payment proof'}><Upload size={15} /><span className="sr-only">Upload payment proof</span><input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => { uploadProof(row, e.target.files?.[0]); e.target.value = '' }} /></label>}
                 {!row.paymentProof && !canCreate && '—'}
               </div></td>
@@ -212,10 +213,14 @@ export default function SalesPage() {
         <form onSubmit={save}>
           {form.leadId && <p className="sales-lead-note">Recording sale for lead #{form.leadId}</p>}
           <div className="sales-form-grid">
-            <label className="form-group"><span className="form-label">Customer *</span><ThemeSelect value={form.customerId} onChange={e => {
-              const customer = customers.find(item => String(item.id) === String(e.target.value))
-              setForm(current => ({ ...current, customerId: e.target.value, address: customer?.address || '' }))
-            }}><option value="">Select customer</option>{customers.map(item => <option key={item.id} value={item.id}>{item.name} · {item.phone}</option>)}</ThemeSelect></label>
+            <label className="form-group"><span className="form-label">Customer name *</span><input className="input-field" required maxLength="255" value={form.customerName} onChange={e => {
+              const name = e.target.value
+              setForm(current => {
+                const linked = customers.find(item => String(item.id) === String(current.customerId))
+                const keepLink = linked && linked.name.trim().toLowerCase() === name.trim().toLowerCase()
+                return { ...current, customerName: name, ...(keepLink ? {} : { customerId: '', leadId: '' }) }
+              })
+            }} placeholder="Enter customer name" /></label>
             <label className="form-group"><span className="form-label">Salesperson *</span><ThemeSelect required value={user?.role === 'sales_executive' ? user.id : form.salespersonId} onChange={e => setForm({ ...form, salespersonId: e.target.value })} disabled={user?.role === 'sales_executive'}><option value="">Select salesperson</option>{staff.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</ThemeSelect></label>
             <label className="form-group sales-address-field"><span className="form-label">Customer address / location *</span><textarea className="input-field" required maxLength="1000" rows="2" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} placeholder="Enter the address or installation location" /></label>
             <label className="form-group"><span className="form-label">Device / service *</span><input className="input-field" required value={form.deviceName} onChange={e => setForm({ ...form, deviceName: e.target.value })} /></label>

@@ -462,7 +462,8 @@ model Users {
 model SalesRecords {
   id              Int       @id @default(autoincrement())
   leadId          Int?
-  customerId      Int
+  customerId      Int?
+  customerName    String    @db.VarChar(255)
   salespersonId   Int
   deviceName      String    @db.VarChar(255)
   address         String?
@@ -475,7 +476,7 @@ model SalesRecords {
   createdAt       DateTime  @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime  @updatedAt @db.Timestamptz(6)
   Leads           Leads?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  Customers       Customers @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  Customers       Customers? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   Users           Users     @relation(fields: [salespersonId], references: [id], onDelete: Restrict)
 
   @@index([salespersonId, soldAt])
